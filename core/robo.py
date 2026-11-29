@@ -18,13 +18,15 @@ Exemplo::
 from __future__ import annotations
 
 import inspect
-from typing import Any
 from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from core.rpa.browser import Navegador
 from core.tratador import ErroCriticoRPA
+
+if TYPE_CHECKING:
+    from core.rpa.browser import Navegador
 
 
 class Robo:
@@ -35,14 +37,24 @@ class Robo:
         nome: str = "robo",
         navegador: Navegador | None = None,
         headless: bool | None = None,
+        criar_navegador: bool = True,
     ) -> None:
         self.nome = nome
-        self.navegador = navegador or Navegador(headless=headless)
+        self._headless = headless
+        self.navegador = navegador
+        if navegador is None and criar_navegador:
+            from core.rpa.browser import Navegador as NavegadorReal
+
+            self.navegador = NavegadorReal(headless=headless)
 
     # ------------------------------------------------------------------
     def iniciar(self, url: str | None = None) -> None:
         """Abre o navegador (ou apenas prepara o robô)."""
         logger.info(f"Robô '{self.nome}' iniciando...")
+        if self.navegador is None:
+            from core.rpa.browser import Navegador as NavegadorReal
+
+            self.navegador = NavegadorReal(headless=self._headless)
         self.navegador.iniciar(url=url)
 
     def executar_fluxo(
@@ -85,5 +97,6 @@ class Robo:
     def finalizar(self) -> None:
         """Fecha o navegador e finaliza o robô."""
         logger.info(f"Robô '{self.nome}' finalizando...")
-        self.navegador.finalizar()
+        if self.navegador is not None:
+            self.navegador.finalizar()
         logger.success(f"Robô '{self.nome}' finalizado com sucesso.")

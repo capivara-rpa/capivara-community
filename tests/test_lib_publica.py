@@ -71,3 +71,18 @@ def test_cli_version_por_modulo():
     )
     assert resultado.returncode == 0
     assert "capivara 1.2.0" in resultado.stdout
+
+
+def test_robo_sem_navegador_nao_carrega_selenium():
+    codigo = (
+        "import sys; "
+        "from core.robo import Robo; "
+        "r = Robo(nome='sem-web', criar_navegador=False); "
+        "print(int('selenium' in sys.modules), r.navegador)"
+    )
+    saida = subprocess.check_output(
+        [sys.executable, "-c", codigo],
+        cwd=RAIZ,
+        text=True,
+    ).strip()
+    assert saida == "0 None"

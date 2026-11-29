@@ -28,6 +28,7 @@ from urllib.parse import unquote, urlparse
 
 from loguru import logger
 
+from core.control_room import instalador as instalador_agente
 from core.control_room import servico
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
@@ -46,6 +47,7 @@ from settings.parametros import (
     INTERVALO_TRIGGERS,
     LAGOA_AUTH,
     LAGOA_TOKEN,
+    LAGOA_URL,
     PORTA_LAGOA,
     TLS_CERT,
     TLS_CHAVE,
@@ -742,6 +744,13 @@ class ManipuladorControlRoom(ManipuladorPainel):
             and partes[4] in ("editar", "remover")
         ):
             self._acao_maquina(unquote(partes[3]), partes[4], corpo)
+        # /api/orq/maquinas/<nome>/instalador (ZIP com token embutido)
+        elif (
+            len(partes) == 5
+            and partes[:3] == ["api", "orq", "maquinas"]
+            and partes[4] == "instalador"
+        ):
+            self._baixar_instalador_maquina(unquote(partes[3]), corpo)
         # /api/orq/maquinas/<nome>/token[/revogar]
         elif (
             len(partes) == 5
@@ -917,6 +926,52 @@ class ManipuladorControlRoom(ManipuladorPainel):
     def _emitir_token_maquina(self, nome: str) -> None:
         token = servico.emitir_token_maquina(nome)
         self._json(201, {"maquina": nome, "token": token})
+
+    def _url_da_lagoa(self, corpo: dict) -> str:
+        """URL que o agente deve usar (explícita, LAN detectada ou configurada)."""
+        explicita = corpo.get("lagoa") or corpo.get("url")
+        if explicita:
+            texto = str(explicita).strip().rstrip("/")
+            analise = urlparse(texto)
+            if analise.scheme not in ("http", "https") or not analise.netloc:
+                raise ValueError("URL da Lagoa deve começar com http:// ou https://.")
+            return texto
+        esquema = getattr(self.server, "rpa_esquema", "http")
+        try:
+            host_ligado = self.server.server_address[0]
+        except AttributeError:
+            host_ligado = ""
+        if host_ligado in ("0.0.0.0", "::") or HOST_LAGOA in ("0.0.0.0", "::"):
+            for ip in _ips_da_rede():
+                if not ip.startswith("127."):
+                    return f"{esquema}://{ip}:{PORTA_LAGOA}"
+        return LAGOA_URL
+
+    def _baixar_instalador_maquina(self, nome: str, corpo: dict) -> None:
+        try:
+            url = self._url_da_lagoa(corpo)
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
+        maquina = next((m for m in servico.listar_maquinas() if m.get("nome") == nome), {})
+        token = servico.emitir_token_maquina(nome)
+        try:
+            pacote = instalador_agente.gerar_pacote(
+                nome,
+                token,
+                url=url,
+                tags=corpo.get("tags") or maquina.get("tags"),
+                fila=corpo.get("fila"),
+            )
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
+        self._cabecalhos_extra = getattr(self, "_cabecalhos_extra", [])
+        nome_arquivo = instalador_agente.nome_arquivo(nome)
+        self._cabecalhos_extra.append(
+            ("Content-Disposition", f'attachment; filename="{nome_arquivo}"')
+        )
+        self._responder(200, pacote, "application/zip")
 
     def _criar_fila(self, corpo: dict) -> None:
         nome = (corpo.get("nome") or "").strip()
@@ -1270,6 +1325,7 @@ def iniciar_lagoa(
 
     servidor = ThreadingHTTPServer((host, porta), ManipuladorControlRoom)
     esquema = "https" if _aplicar_tls(servidor, cert, chave) else "http"
+    servidor.rpa_esquema = esquema
     endereco = f"{esquema}://{host}:{porta}"
 
     logger.success(f"Lagoa disponível em {endereco}")

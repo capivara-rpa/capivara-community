@@ -23,16 +23,26 @@ python -m core.control_room.servidor
 # INFO    | Runners na rede: --lagoa http://192.168.0.10:8765
 ```
 
-Em cada máquina da rede:
+Em cada máquina da rede, a forma mais simples é cadastrar o nome em
+**Dispositivos** na Lagoa: o painel baixa um `capivara-agente-<maquina>.zip` com
+o token daquela máquina. Descompacte na máquina e rode `instalar.bat` (Windows)
+ou `bash instalar.sh` (macOS/Linux); o agente sobe como serviço e reconecta.
+
+Alternativa sem ZIP (um comando; o token é pedido de forma oculta):
 
 ```bash
-python -m core.control_room.agente \
+python scripts/instalar_agente.py \
     --lagoa http://192.168.0.10:8765 \
-    --maquina maquina-sp-01 --tags sp --token um-segredo-forte
+    --maquina maquina-sp-01 --tags sp
+
+python scripts/instalar_agente.py --status   # confere o serviço
 ```
 
-No Mac, o serviço já sai configurado em um passo: `scripts/instalar_agente_mac.sh
---lagoa http://192.168.0.10:8765 --tags sp --token um-segredo-forte`.
+O instalador detecta Windows/macOS/Linux e cria Tarefa Agendada, LaunchAgent ou
+serviço `systemd`, respectivamente. Rodar `python -m core.control_room.agente
+...` em terminal serve só para diagnóstico; se o terminal fechar, a máquina fica
+`offline` e o job pendente. Se precisar testar uma consulta única, use
+`--uma-vez` e depois instale o serviço.
 
 > Se a máquina tiver firewall, libere a porta 8765 (ex.: no macOS,
 > Preferências → Rede → Firewall; no Windows, libere no instalador/Defender).
@@ -93,7 +103,7 @@ git pull
 1. Suba a Lagoa no servidor e confirme `http://IP:8765/`.
 2. Cadastre as máquinas e gere os tokens.
 3. Prepare o código/dependências em cada máquina.
-4. Suba os agentes (`--uma-vez` para testar, depois como serviço).
+4. Instale os agentes como serviço com `python scripts/instalar_agente.py ...`.
 5. Só então dispare jobs e agendamentos.
 
 ## 2. Token: o que ele protege
@@ -189,8 +199,8 @@ auto-refresh por polling automaticamente.
 - [ ] `HOST_LAGOA=0.0.0.0` só quando precisar de outra máquina.
 - [ ] TLS ligado (`--cert/--chave`) se o tráfego sai da LAN/VPN?
 - [ ] Preferir Tailscale/overlay a abrir porta no roteador.
-- [ ] Agente como serviço (`scripts/instalar_agente_mac.sh`, Atalho/Tarefa no
-      Windows, ou o pacote instalável) para reconectar sozinho.
+- [ ] Agente como serviço (`python scripts/instalar_agente.py`) para reconectar
+      sozinho; `--status` mostra o estado em Windows/macOS/Linux.
 - [ ] Nome do agente igual ao cadastro em **Dispositivos**.
 - [ ] Código do robô e dependências presentes **em cada máquina** que vai
       executá-lo (a Lagoa não empurra código para os agentes).

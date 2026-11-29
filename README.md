@@ -393,16 +393,25 @@ scripts\lagoa.bat --exemplos         # Windows
 # 2. Abra:  http://localhost:8765            (Lagoa)
 #           http://localhost:8765/monitor/   (trace das execuções)
 
-# 3. Simule uma máquina (abra um terminal por máquina)
-python -m core.control_room.agente --maquina maquina-01
-python -m core.control_room.agente --maquina maquina-02 --tags "rh,sp"
-bash scripts/agente.sh --maquina maquina-03 --tags "mac"   # atalho
+# 3. No painel: Dispositivos > cadastrar máquina. A Lagoa baixa um ZIP com o token.
+#    Windows: duplo clique em instalar.bat
+#    macOS/Linux: bash instalar.sh
+#    O ZIP já traz a URL da Lagoa e o código do agente; não compartilhe.
+
+# alternativa sem ZIP (o token é pedido de forma oculta):
+python scripts/instalar_agente.py --lagoa http://10.0.0.5:8765 --maquina maquina-01
+python scripts/instalar_agente.py --lagoa http://10.0.0.5:8765 --maquina maquina-02 --tags "rh,sp"
+
+# só para diagnóstico rápido (abra um terminal por máquina, mas NÃO deixe assim):
+python -m core.control_room.agente --maquina maquina-03 --uma-vez
 ```
 
-> **Sem terminal aberto** — dá para deixar o agente rodando como serviço:
-> no **macOS**, `bash scripts/instalar_agente_mac.sh` instala um *LaunchAgent*
-> (sobe junto com a sessão, reconecta sozinho; `--remover` desinstala); no
-> **Windows**, crie uma *Tarefa Agendada* apontando para `scripts\agente.bat`.
+> **Sem terminal aberto:** o instalador único registra o agente como serviço no
+> **Windows** (`Capivara.Agente`), **macOS** (`com.rpabrasil.agente`) ou
+> **Linux** (`capivara-agente`), com reconexão automática. Use
+> `python scripts/instalar_agente.py --status` para conferir e `--remover` para
+> desinstalar. Rodar `python -m core.control_room.agente ...` em terminal é só
+> diagnóstico: se o terminal fechar, a máquina fica `offline` e o job esperando.
 
 No painel: clique em **Executar** num processo (ou “+ Novo job”), escolha a
 máquina (ou “qualquer”), e o agente que estiver livre pega o job. O resultado e

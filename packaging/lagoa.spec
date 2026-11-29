@@ -23,13 +23,29 @@ DATA_ESTATICOS = [
      os.path.join("core", "monitor", "estatico")),
 ]
 
+
+def dados_python(pasta):
+    """Inclui fontes .py para o gerador de pacote do agente na Lagoa."""
+    base = Path(pasta)
+    raiz = Path(PROJETO)
+    return [
+        (str(arquivo), str(arquivo.parent.relative_to(raiz)))
+        for arquivo in base.rglob("*.py")
+        if "__pycache__" not in arquivo.parts
+    ]
+
+
+DATA_FONTES = []
+for nome_pasta in ("core", "settings", "bot_test", "scripts"):
+    DATA_FONTES.extend(dados_python(os.path.join(PROJETO, nome_pasta)))
+
 arquivo = os.path.join(PROJETO, "core", "control_room", "servidor.py")
 
 analyze = Analysis(
     [arquivo],
     pathex=[PROJETO],
     binaries=[],
-    datas=DATA_ESTATICOS,
+    datas=DATA_ESTATICOS + DATA_FONTES,
     hiddenimports=[
         "loguru",
         "requests",

@@ -191,35 +191,48 @@ usa para provar que é aquela máquina.
 
 ### 6.2 Onde você coloca o token (no agente)
 
-O token vai **para o agente daquela máquina**. Há duas formas:
+O token vai **para o agente daquela máquina**. A forma mais simples é pelo painel:
+em **Dispositivos**, cadastre a máquina. A Lagoa gera um novo token e baixa um
+`capivara-agente-<maquina>.zip` com o token dentro. Descompacte na máquina e rode
+`instalar.bat` (Windows) ou `bash instalar.sh` (macOS/Linux): o instalador cria
+`.venv`, instala dependências e registra o serviço. Não compartilhe o ZIP; baixar
+de novo revoga o token anterior.
 
-**a) Na linha de comando** (rodando manualmente):
-
-```bash
-python -m core.control_room.agente --maquina PC-FINANCEIRO-01 \
-    --tags "sp,financeiro" --token "COLE-O-TOKEN-AQUI"
-
-# ou pelo atalho:
-bash scripts/agente.sh --maquina PC-FINANCEIRO-01 --token "COLE-O-TOKEN-AQUI"
-```
-
-**b) Como serviço** (sem terminal aberto):
+Se preferir instalar sem o ZIP, use o **instalador único** abaixo — ele pergunta
+o token de forma oculta, salva a configuração fora do repositório e registra o
+agente como serviço (sobe no login e reconecta sozinho):
 
 ```bash
-# macOS: instala um LaunchAgent (sobe no login e reconecta sozinho)
-bash scripts/instalar_agente_mac.sh --maquina PC-FINANCEIRO-01 \
-    --tags "mac,sp" --token "COLE-O-TOKEN-AQUI"
-# remover depois:
-bash scripts/instalar_agente_mac.sh --remover
+python scripts/instalar_agente.py \
+    --lagoa http://10.0.0.5:8765 \
+    --maquina PC-FINANCEIRO-01 \
+    --tags "sp,financeiro"
+# O script pede: "Token da máquina:" (o valor não aparece na tela).
+
+python scripts/instalar_agente.py --status   # estado do serviço
+python scripts/instalar_agente.py --remover  # remove o serviço
+python scripts/instalar_agente.py --remover --remover-config
 ```
 
-No **Windows**, use a Tarefa Agendada apontando para `scripts\agente.bat` (ou o
-atalho criado pelo instalador) passando `--token`. O instalador `.exe` também
-oferece iniciar o agente junto com o Windows.
+Ele detecta o sistema:
 
-> 💡 Alternativa sem `--token`: defina o mesmo valor em `LAGOA_TOKEN` no
-> `.env` da máquina. Mas atenção: **esse é o token global**, compartilhado por
-> todos os agentes — o token **por máquina** é mais seguro e auditável.
+- **Windows:** cria a Tarefa Agendada `Capivara.Agente` (`ONLOGON`) com reinício
+  automático e logs em `data/logs/agente.out.log`.
+- **macOS:** instala o LaunchAgent `com.rpabrasil.agente` (`RunAtLoad` +
+  `KeepAlive`).
+- **Linux:** instala o serviço `capivara-agente` no `systemd` do usuário
+  (`Restart=always`).
+
+Rodar `python -m core.control_room.agente ...` no terminal serve apenas para
+**diagnóstico**. Para uso normal, não deixe um terminal aberto: o job fica
+`pendente` se o agente sair. Se precisar testar uma única consulta, use
+`--uma-vez` — mas depois instale o serviço.
+
+> 💡 O token fica em `agente.env` fora do repositório (`%APPDATA%\Capivara`,
+> `~/Library/Application Support/Capivara` ou `~/.config/capivara`) com
+> permissão restrita. O comando não expõe o segredo no histórico do shell.
+> `LAGOA_TOKEN` no `.env` continua funcionando, mas é o token **global**;
+> prefira o token **por máquina**.
 
 ### 6.3 Quando o token é realmente exigido
 
@@ -463,42 +476,31 @@ Se o robô tiver `requirements.txt` próprio, o agente cria um `.venv` isolado
 para ele automaticamente na hora da execução (`RPA_INSTALAR_DEPENDENCIAS=true`,
 o padrão).
 
-**5. Suba o agente apontando para a Lagoa**
+**5. Instale o agente como serviço em um comando**
 
 ```bash
-python -m core.control_room.agente \
-    --maquina PC-FINANCEIRO-01 \
-    --tags "sp,financeiro" \
+python scripts/instalar_agente.py \
     --lagoa http://10.0.0.5:8765 \
-    --token "TOKEN-DA-MAQUINA"
+    --maquina PC-FINANCEIRO-01 \
+    --tags "sp,financeiro"
 ```
 
-Teste uma vez com `--uma-vez` para registrar/heartbeat e ver o log no terminal:
+O script pede o token de forma oculta, grava `agente.env` fora do repo e
+registra o serviço conforme o sistema (Windows/macOS/Linux). Após instalar,
+confira com:
 
 ```bash
-python -m core.control_room.agente --maquina PC-FINANCEIRO-01 \
-    --lagoa http://10.0.0.5:8765 --token "TOKEN-DA-MAQUINA" --uma-vez
+python scripts/instalar_agente.py --status
 ```
 
-**6. Deixe o agente como serviço (opcional, mas recomendado)**
+O agente fica fazendo heartbeat e consultando jobs continuamente. Não use
+`--uma-vez` na rotina: ele consulta uma vez e sai, deixando a máquina `offline`.
 
-No **macOS**:
+**6. Confirme no painel e dispare um job**
 
-```bash
-bash scripts/instalar_agente_mac.sh \
-    --maquina PC-FINANCEIRO-01 --tags "mac,sp" \
-    --lagoa http://10.0.0.5:8765 --token "TOKEN-DA-MAQUINA"
-```
-
-No **Windows**, use a Tarefa Agendada apontando para `scripts\agente.bat` (ou o
-atalho do instalador) com os mesmos argumentos. Em Linux, use `systemd` ou
-`cron @reboot`.
-
-**7. Confirme no painel e dispare um job**
-
-A máquina deve sair de `offline` para `online`. Dispare um job escolhendo a
-máquina (ou “qualquer”) e acompanhe o trace. Se o job ficar `pendente`, veja a
-seção de solução de problemas.
+A máquina deve sair de `offline` para `online` em segundos. Dispare um job
+escolhendo a máquina (ou “qualquer”) e acompanhe o trace. Se o job ficar
+`pendente`, veja a seção de solução de problemas.
 
 ### 10.3 Checklist de uma máquina nova
 
@@ -507,7 +509,8 @@ seção de solução de problemas.
 - [ ] O token é o daquela máquina (não o global de outra).
 - [ ] O projeto Capivara está na máquina e o `.venv` tem as dependências.
 - [ ] O **código do robô** está na máquina (clone, `git pull` ou cópia).
-- [ ] O agente subiu com `--uma-vez` sem erro e a máquina ficou `online`.
+- [ ] `python scripts/instalar_agente.py --status` mostra o serviço rodando.
+- [ ] A máquina ficou `online` no painel (heartbeat contínuo, sem terminal).
 - [ ] Um job de teste concluiu e gerou trace.
 
 ### 10.4 Sincronização do código dos robôs
@@ -558,10 +561,10 @@ No pacote macOS, `instalar_mac.sh` copia tudo para `~/RPA Brasil`, cria `.env` e
 
 | Sintoma | Causa provável / solução |
 |---|---|
-| **"Gerar token" mas o agente não conecta** | O token do agente não confere. Confira se copiou o valor **completo** e se o `--token` é o mesmo da máquina. Teste com `--uma-vez`. |
+| **"Gerar token" mas o agente não conecta** | O token do agente não confere. Gere outro em **Dispositivos** e reinstale com `python scripts/instalar_agente.py ...` (o token é pedido de forma oculta). |
 | **Agente recebe `401`** | Token ausente/inválido, ou `LAGOA_AUTH=true` sem token de máquina. Veja a seção [6.3](#63-quando-o-token-é-realmente-exigido). |
 | **Máquina aparece `offline` logo após cadastrar** | Normal: ela só fica `online` quando o agente com **o mesmo nome** faz heartbeat. |
-| **Job fica `pendente` para sempre / máquina `offline` com plist instalado** | O serviço do agente **não está carregado** no launchd (comum após reboot ou instalação interrompida). Confira: `launchctl print gui/$(id -u)/com.rpabrasil.agente` — se não achar, rode de novo `bash scripts/instalar_agente_mac.sh --maquina NOME`. O script já retenta o carregamento e **só imprime ✅ se o serviço subir de verdade**. |
+| **Job fica `pendente` / máquina `offline` mesmo com agente "instalado"** | O agente não está em loop (ex.: rodou com `--uma-vez` e saiu, ou o serviço não carregou). Rode `python scripts/instalar_agente.py --status`; se não estiver ativo, rode de novo o instalador **sem** `--uma-vez`. |
 | **`MAC address`/nome diferente do esperado** | O agente usa `--maquina`; o padrão é o hostname. Use o mesmo nome do cadastro. |
 | **Perdi o token** | Não tem como recuperar (só guardamos o hash). Clique em **Revogar token** e **Gerar token** de novo. |
 | **Login pede senha e não sei qual** | Sem `ADMIN_SENHA` definido, o padrão é `admin@rpa.local` / `admin`. Troque no `.env` e reinicie. |
@@ -577,11 +580,12 @@ No pacote macOS, `instalar_mac.sh` copia tudo para `~/RPA Brasil`, cria `.env` e
 # a máquina está autorizada?
 curl -s http://127.0.0.1:8765/api/orq/painel | python -m json.tool | grep -A2 '"maquinas"'
 
-# o serviço do agente (macOS) está carregado e rodando?
-launchctl print gui/$(id -u)/com.rpabrasil.agente | grep -E "state|pid|program"
+# estado do serviço do agente (Windows/macOS/Linux):
+python scripts/instalar_agente.py --status
 
-# teste o agente só uma vez, vendo o log no terminal:
-python -m core.control_room.agente --maquina PC-01 --uma-vez --token "SEU-TOKEN"
+# se precisar diagnosticar o fluxo uma única vez, sem deixar terminal aberto:
+python -m core.control_room.agente --maquina PC-01 --uma-vez
+# (o token pode vir de LAGOA_TOKEN no .env; não cole o segredo na linha de comando)
 ```
 
 ---

@@ -47,7 +47,7 @@ def executar(cfg: dict) -> dict:
     try:
         funcao = resolver_fluxo(cfg["fluxo"])
         agente = _montar_agente(cfg)
-        robo = Robo(nome=cfg["nome"])
+        robo = Robo(nome=cfg["nome"], criar_navegador=bool(cfg.get("usa_navegador")))
         try:
             if cfg.get("usa_navegador"):
                 robo.iniciar()

@@ -366,7 +366,7 @@ class Agente:
     def _executar_fluxo(self, job: dict, item: dict | None) -> tuple[int, bool, str]:
         nome = job["processo_nome"]
 
-        robo = Robo(nome=nome)
+        robo = Robo(nome=nome, criar_navegador=bool(job.get("usa_navegador")))
         monitor = Monitor(nome, mensagem=f"job #{job['id']}", capturar_logs=self.capturar_logs)
         execucao_id = monitor.execucao_id
         monitor.capturar_logs()

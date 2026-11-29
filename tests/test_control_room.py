@@ -68,7 +68,30 @@ def test_rotas_de_maquinas_nao_exigem_token_de_agente():
     assert not servidor_orq._rota_de_agente("POST", "/api/orq/maquinas")
     assert not servidor_orq._rota_de_agente("POST", "/api/orq/maquinas/PC-01/editar")
     assert not servidor_orq._rota_de_agente("POST", "/api/orq/maquinas/PC-01/remover")
+    assert not servidor_orq._rota_de_agente("POST", "/api/orq/maquinas/PC-01/instalador")
     assert servidor_orq._permissao_da_rota("POST", "/api/orq/maquinas") == "maquinas.gerir"
+    assert (
+        servidor_orq._permissao_da_rota("POST", "/api/orq/maquinas/PC-01/instalador")
+        == "maquinas.gerir"
+    )
+
+
+def test_url_do_instalador_usa_ip_da_rede_quando_servidor_escuta_em_todas(monkeypatch):
+    from types import SimpleNamespace
+
+    manipulador = servidor_orq.ManipuladorControlRoom.__new__(
+        servidor_orq.ManipuladorControlRoom
+    )
+    manipulador.server = SimpleNamespace(
+        server_address=("0.0.0.0", 8765), rpa_esquema="http"
+    )
+    monkeypatch.setattr(servidor_orq, "_ips_da_rede", lambda: ["192.168.15.4"])
+
+    assert manipulador._url_da_lagoa({}) == "http://192.168.15.4:8765"
+    assert (
+        manipulador._url_da_lagoa({"lagoa": "https://lagoa.example.com/"})
+        == "https://lagoa.example.com"
+    )
 
 
 # ----------------------------------------------------------------------

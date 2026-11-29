@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=6">
+    <link rel="stylesheet" href="estilo.css?v=7">
 </head>
 <body>
     <div class="layout">
@@ -663,6 +663,27 @@
         </form>
     </dialog>
 
+    <dialog id="dialog-instalador" class="modal">
+        <div class="job-detalhe">
+            <div class="modal-topo">
+                <h3>Instalador do agente · <span id="instalador-maquina">—</span></h3>
+                <button type="button" class="acao" data-fechar="dialog-instalador">Fechar</button>
+            </div>
+            <p class="dica">O download começa automaticamente e já contém o token desta máquina.</p>
+            <ol class="instalador-passos">
+                <li>Extraia o ZIP em uma pasta permanente da máquina (não apague depois).</li>
+                <li>Windows: duplo clique em <code>instalar.bat</code>. macOS/Linux: <code>bash instalar.sh</code>.</li>
+                <li>O instalador cria <code>.venv</code>, instala dependências e registra o serviço com reconexão automática.</li>
+                <li>Em segundos a máquina aparece ONLINE aqui na Lagoa.</li>
+            </ol>
+            <p class="aviso-instalador">Não compartilhe o ZIP: ele contém o token da máquina. Baixar novamente revoga o token anterior.</p>
+            <div class="modal-acoes">
+                <button type="button" class="botao-secundario" id="instalador-baixar-de-novo">Baixar novamente</button>
+                <button type="button" class="botao-primario" data-fechar="dialog-instalador">Entendi</button>
+            </div>
+        </div>
+    </dialog>
+
     <dialog id="dialog-job" class="modal modal-larga">
         <div class="job-detalhe">
             <div class="modal-topo">
@@ -712,6 +733,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=6"></script>
+    <script src="painel.js?v=7"></script>
 </body>
 </html>

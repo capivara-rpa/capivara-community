@@ -50,13 +50,14 @@ Em outro terminal, simule uma máquina:
 python -m core.control_room.agente --maquina maquina-teste --tags teste
 ```
 
-> Para simular **várias máquinas**, abra vários terminais com nomes diferentes
-> (`maquina-01`, `maquina-02`, ...). Use `--uma-vez` para executar só 1 job.
+> Para simular **várias máquinas**, use nomes diferentes
+> (`maquina-01`, `maquina-02`, ...). `--uma-vez` executa só 1 consulta e serve
+> apenas para diagnóstico.
 
-> **Deixar rodando sem terminal (macOS):** `bash scripts/instalar_agente_mac.sh
-> --maquina maquina-teste --tags teste` instala o agente como serviço
-> (*LaunchAgent*) que sobe junto com a sessão e reconecta sozinho. Na 1ª subida
-> pode demorar ~30s (Rosetta). Use `--remover` para desinstalar.
+> **Deixar rodando sem terminal:** `python scripts/instalar_agente.py --maquina
+> maquina-teste --tags teste` instala o agente como serviço no Windows/macOS/Linux,
+> pede o token de forma oculta e reconecta sozinho. Use `--status` para conferir
+> e `--remover` para desinstalar.
 
 ## 4. Disparar do painel
 

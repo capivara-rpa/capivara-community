@@ -28,6 +28,7 @@ const estado = {
     sessao: null,
     auth: false,
     tokenNovo: null,
+    instaladorMaquina: null,
     filtroItem: "todos",
     auditoriaPagina: 1,
     auditoriaLimite: 30,
@@ -176,6 +177,9 @@ const el = {
     mqInfo: document.getElementById("mq-info"),
     dispositivos: document.getElementById("corpo-dispositivos"),
     tokenNovo: document.getElementById("token-novo"),
+    dialogInstalador: document.getElementById("dialog-instalador"),
+    instaladorMaquina: document.getElementById("instalador-maquina"),
+    instaladorBaixar: document.getElementById("instalador-baixar-de-novo"),
     topoTitulo: document.getElementById("topo-titulo"),
     topoSubtitulo: document.getElementById("topo-subtitulo"),
     formFilaProcessos: document.getElementById("form-fila-processos"),
@@ -215,6 +219,10 @@ function escapar(texto) {
     return String(texto ?? "").replace(/[&<>"']/g, (c) => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     }[c]));
+}
+function slugNome(texto) {
+    return String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "maquina";
 }
 function ativoBool(valor) {
     return valor === true || Number(valor) === 1 || String(valor).toLowerCase() === "true";
@@ -482,6 +490,7 @@ function renderDispositivos() {
                 <td>${token}</td>
                 <td>
                     <button class="acao" data-maq="editar" data-nome="${nome}">Editar</button>
+                    <button class="acao" data-maq="instalador" data-nome="${nome}">Baixar instalador</button>
                     ${acaoToken}
                     <button class="acao" data-maq="remover" data-nome="${nome}">Remover</button>
                 </td>
@@ -491,17 +500,52 @@ function renderDispositivos() {
 
 async function criarMaquina(evento) {
     evento.preventDefault();
+    const nome = el.mqNome.value.trim();
+    const tags = el.mqTags.value.trim();
     try {
         await enviarJSON("/api/orq/maquinas", {
-            nome: el.mqNome.value.trim(),
-            tags: el.mqTags.value.trim() || null,
+            nome,
+            tags: tags || null,
             info: el.mqInfo.value.trim() || null,
             ator: "painel",
         });
         el.formMaquina.reset();
-        carregar();
+        await baixarInstalador(nome, tags);
     } catch (erro) {
         alert("Não foi possível cadastrar a máquina: " + erro.message);
+    }
+}
+
+async function baixarInstalador(nome, tags) {
+    try {
+        const resposta = await fetch(`/api/orq/maquinas/${encodeURIComponent(nome)}/instalador`, {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ator: "painel", tags: tags || null }),
+        });
+        if (!resposta.ok) {
+            const dados = await resposta.json().catch(() => ({}));
+            const detalhe = dados.detalhe ? ` ${dados.detalhe}` : "";
+            throw new Error(dados.erro ? `${dados.erro}${detalhe}` : `HTTP ${resposta.status}`);
+        }
+        const disposicao = resposta.headers.get("Content-Disposition") || "";
+        const encontrado = /filename="([^"]+)"/.exec(disposicao);
+        const arquivo = encontrado?.[1] || `capivara-agente-${slugNome(nome)}.zip`;
+        const url = URL.createObjectURL(await resposta.blob());
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = arquivo;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        estado.instaladorMaquina = nome;
+        if (el.instaladorMaquina) el.instaladorMaquina.textContent = nome;
+        if (el.dialogInstalador && !el.dialogInstalador.open) el.dialogInstalador.showModal();
+        carregar();
+    } catch (erro) {
+        alert("Não foi possível gerar o instalador: " + erro.message);
     }
 }
 
@@ -2031,11 +2075,22 @@ document.querySelectorAll("[data-fechar]").forEach((botao) => {
     botao.addEventListener("click", () => document.getElementById(botao.dataset.fechar)?.close());
 });
 el.formMaquina.addEventListener("submit", criarMaquina);
+if (el.instaladorBaixar) {
+    el.instaladorBaixar.addEventListener("click", () => {
+        if (estado.instaladorMaquina) baixarInstalador(estado.instaladorMaquina);
+    });
+}
 if (el.dispositivos) {
     el.dispositivos.addEventListener("click", (ev) => {
         const botao = ev.target.closest("button[data-maq]");
         if (!botao) return;
-        const acoes = { token: emitirToken, revogar: revogarToken, editar: editarMaquina, remover: removerMaquina };
+        const acoes = {
+            token: emitirToken,
+            revogar: revogarToken,
+            editar: editarMaquina,
+            instalador: (nome) => baixarInstalador(nome),
+            remover: removerMaquina,
+        };
         const acao = acoes[botao.dataset.maq];
         if (acao) acao(botao.dataset.nome);
     });
