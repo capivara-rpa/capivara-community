@@ -15,6 +15,7 @@ const estado = {
     maquinas: [],
     jobs: [],
     triggers: [],
+    congelamentos: [],
     filas: [],
     itensPorFila: {},
     filaSelecionada: null,
@@ -105,6 +106,18 @@ const el = {
     trDias: document.getElementById("tr-dias"),
     trFins: document.getElementById("tr-fins"),
     trFeriados: document.getElementById("tr-feriados"),
+    formCongelamento: document.getElementById("form-congelamento"),
+    btnNovoCongelamento: document.getElementById("btn-novo-congelamento"),
+    cgCancelar: document.getElementById("cg-cancelar"),
+    cgNome: document.getElementById("cg-nome"),
+    cgTipo: document.getElementById("cg-tipo"),
+    cgDia: document.getElementById("cg-dia"),
+    cgData: document.getElementById("cg-data"),
+    cgInicio: document.getElementById("cg-inicio"),
+    cgFim: document.getElementById("cg-fim"),
+    campoCgDia: document.getElementById("campo-cg-dia"),
+    campoCgData: document.getElementById("campo-cg-data"),
+    congelamentos: document.getElementById("corpo-congelamentos"),
     automacoes: document.getElementById("corpo-automacoes"),
     formPacote: document.getElementById("form-pacote"),
     pacoteArquivo: document.getElementById("au-arquivo"),
@@ -283,6 +296,7 @@ async function carregar() {
             maquinas: dados.maquinas,
             jobs: dados.jobs,
             triggers: dados.triggers || [],
+            congelamentos: dados.congelamentos || [],
             filas: dados.filas || [],
             itensPorFila: dados.itens_por_fila || {},
             assets: dados.assets || [],
@@ -304,6 +318,7 @@ async function carregar() {
         renderFiltros();
         renderJobs();
         renderTriggers();
+        renderCongelamentos();
         renderAutomacoes();
         renderFilas();
         renderItens();
@@ -967,6 +982,95 @@ function atualizarTipoTrigger() {
     el.campoHora.classList.toggle("oculto", tipo !== "diario");
     el.campoCron.classList.toggle("oculto", tipo !== "cron");
     el.trIntervalo.parentElement.classList.toggle("oculto", tipo !== "intervalo");
+}
+
+// ---------- congelamento produtivo ----------
+const DIAS_CONGELAMENTO = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+
+function descricaoCongelamento(c) {
+    const quando = c.tipo === "data"
+        ? `${c.data}`
+        : `${DIAS_CONGELAMENTO[Number(c.dia_semana) - 1] || "?"}s`;
+    return `${quando} · ${escapar(c.hora_inicio)}–${escapar(c.hora_fim)}`;
+}
+
+function renderCongelamentos() {
+    if (!estado.congelamentos.length) {
+        el.congelamentos.innerHTML = `<tr><td colspan="6"><p class="vazio">Nenhuma janela de congelamento.</p></td></tr>`;
+        return;
+    }
+    el.congelamentos.innerHTML = estado.congelamentos.map((c) => {
+        const ativo = Number(c.ativo ?? 1);
+        return `
+            <tr>
+                <td class="num">${c.id}</td>
+                <td>${escapar(c.nome)}</td>
+                <td>${c.tipo === "data" ? "Data única" : "Semanal"}</td>
+                <td>${descricaoCongelamento(c)}</td>
+                <td>${ativo ? `<span class="tag ativo">ativo</span>` : `<span class="tag pausado">pausado</span>`}</td>
+                <td class="acoes">
+                    <button class="acao" onclick="alternarCongelamento(${c.id}, ${ativo ? 0 : 1})">${ativo ? "Pausar" : "Ativar"}</button>
+                    <button class="acao perigo" onclick="removerCongelamento(${c.id})">Remover</button>
+                </td>
+            </tr>`;
+    }).join("");
+}
+
+function atualizarTipoCongelamento() {
+    const tipo = el.cgTipo.value;
+    el.campoCgDia.classList.toggle("oculto", tipo !== "semanal");
+    el.campoCgData.classList.toggle("oculto", tipo !== "data");
+}
+
+function novoCongelamento() {
+    if (!el.cgData.value) el.cgData.value = new Date().toISOString().slice(0, 10);
+    el.formCongelamento.classList.remove("oculto");
+    atualizarTipoCongelamento();
+    el.cgNome.focus();
+}
+
+async function criarCongelamento(evento) {
+    evento.preventDefault();
+    const tipo = el.cgTipo.value;
+    const corpo = {
+        nome: el.cgNome.value.trim(),
+        tipo,
+        hora_inicio: el.cgInicio.value,
+        hora_fim: el.cgFim.value,
+        data: tipo === "data" ? el.cgData.value : null,
+        dia_semana: tipo === "semanal" ? Number(el.cgDia.value) : null,
+    };
+    if (!corpo.nome) {
+        alert("Informe um nome para a janela de congelamento.");
+        return;
+    }
+    try {
+        await enviarJSON("/api/orq/congelamentos", corpo);
+        el.cgNome.value = "";
+        el.formCongelamento.classList.add("oculto");
+        carregar();
+    } catch (erro) {
+        alert("Falha ao criar congelamento: " + erro.message);
+    }
+}
+
+async function alternarCongelamento(id, ativo) {
+    try {
+        await enviarJSON(`/api/orq/congelamentos/${id}/ativo`, { ativo: !!ativo });
+        carregar();
+    } catch (erro) {
+        alert("Falha ao atualizar congelamento: " + erro.message);
+    }
+}
+
+async function removerCongelamento(id) {
+    if (!confirm("Remover esta janela de congelamento?")) return;
+    try {
+        await enviarJSON(`/api/orq/congelamentos/${id}/remover`, {});
+        carregar();
+    } catch (erro) {
+        alert("Falha ao remover congelamento: " + erro.message);
+    }
 }
 
 // ---------- automações (pacotes de robô) ----------
@@ -2059,6 +2163,10 @@ el.btnNovoTrigger.addEventListener("click", () => {
 });
 el.trCancelar.addEventListener("click", () => el.formTrigger.classList.add("oculto"));
 el.trTipo.addEventListener("change", atualizarTipoTrigger);
+el.btnNovoCongelamento.addEventListener("click", novoCongelamento);
+el.cgCancelar.addEventListener("click", () => el.formCongelamento.classList.add("oculto"));
+el.cgTipo.addEventListener("change", atualizarTipoCongelamento);
+el.formCongelamento.addEventListener("submit", criarCongelamento);
 el.formPacote.addEventListener("submit", enviarPacote);
 el.formPacoteGit.addEventListener("submit", instalarPacoteGit);
 el.formAsset.addEventListener("submit", criarAsset);

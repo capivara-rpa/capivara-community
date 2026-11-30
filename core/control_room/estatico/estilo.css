@@ -1318,6 +1318,11 @@ h1, h2, h3, h4, h5, h6 {
     flex-wrap: wrap;
     margin-bottom: 4px;
 }
+.congelamento-topo {
+    margin: 20px 0 8px;
+    padding-top: 16px;
+    border-top: 1px dashed var(--card-border);
+}
 .paginacao {
     display: inline-flex;
     align-items: center;

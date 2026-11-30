@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from loguru import logger
@@ -42,6 +42,7 @@ from core.control_room.banco import (
     definir_auto_atualizar as _definir_auto_atualizar_banco,
     listar_assets as _listar_assets_brutos,
     listar_auditoria as _listar_auditoria_brutas,
+    listar_congelamentos as _listar_congelamentos_brutos,
     listar_empresas as _listar_empresas_brutas,
     listar_filas as _listar_filas_brutas,
     listar_fluxos_pdd as _listar_fluxos_pdd_brutos,
@@ -62,6 +63,7 @@ from core.control_room.banco import (
     listar_usuarios as _listar_usuarios_brutos,
     listar_versoes_asset as _listar_versoes_asset_brutas,
     obter_asset_por_nome,
+    obter_congelamento as _obter_congelamento_bruto,
     obter_empresa_por_nome,
     obter_fila,
     obter_fila_por_nome,
@@ -768,6 +770,69 @@ def _dia_permitido(
     return quando.isoweekday() in _dias_set(dias_semana)
 
 
+CONGELAMENTO_DATA = "data"
+CONGELAMENTO_SEMANAL = "semanal"
+CONGELAMENTO_TIPOS = (CONGELAMENTO_DATA, CONGELAMENTO_SEMANAL)
+
+
+def _hhmm(valor: str | None, campo: str) -> str:
+    texto = str(valor or "").strip()
+    if not re.fullmatch(r"\d{1,2}:\d{2}", texto):
+        raise ValueError(f"{campo} deve estar no formato HH:MM")
+    hh, mm = (int(parte) for parte in texto.split(":"))
+    if not (0 <= hh < 24 and 0 <= mm < 60):
+        raise ValueError(f"{campo} inválido")
+    return f"{hh:02d}:{mm:02d}"
+
+
+def _janela_do_congelamento(item: dict[str, Any], dia: date) -> tuple[datetime, datetime] | None:
+    tipo = item.get("tipo")
+    if tipo == CONGELAMENTO_DATA:
+        if str(item.get("data") or "") != dia.isoformat():
+            return None
+    elif tipo == CONGELAMENTO_SEMANAL:
+        if int(item.get("dia_semana") or 0) != dia.isoweekday():
+            return None
+    else:
+        return None
+
+    inicio = datetime.combine(dia, time.fromisoformat(item["hora_inicio"]))
+    fim = datetime.combine(dia, time.fromisoformat(item["hora_fim"]))
+    if fim <= inicio:
+        fim += timedelta(days=1)
+    return inicio, fim
+
+
+def _janelas_ativas(quando: datetime) -> list[tuple[dict[str, Any], datetime, datetime]]:
+    janelas = []
+    for item in _listar_congelamentos_brutos():
+        if not item.get("ativo"):
+            continue
+        for dia in (quando.date(), quando.date() - timedelta(days=1)):
+            janela = _janela_do_congelamento(item, dia)
+            if janela and janela[0] <= quando < janela[1]:
+                janelas.append((item, janela[0], janela[1]))
+                break
+    return janelas
+
+
+def congelamento_ativo(quando: datetime | None = None) -> dict[str, Any] | None:
+    """Janela de congelamento que cobre ``quando`` (ou agora)."""
+    janelas = _janelas_ativas(quando or datetime.now())
+    if not janelas:
+        return None
+    item, inicio, fim = max(janelas, key=lambda janela: janela[2])
+    ativo = dict(item)
+    ativo["inicio"] = inicio.isoformat(timespec="minutes")
+    ativo["fim"] = fim.isoformat(timespec="minutes")
+    return ativo
+
+
+def _fim_do_congelamento(quando: datetime) -> datetime | None:
+    janelas = _janelas_ativas(quando)
+    return max((janela[2] for janela in janelas), default=None)
+
+
 def _proxima_execucao(
     tipo: str,
     intervalo_min: int | None,
@@ -778,18 +843,23 @@ def _proxima_execucao(
     incluir_fins: bool = True,
     incluir_feriados: bool = True,
 ) -> str:
-    """Calcula a próxima execução já pulando dias não permitidos.
+    """Calcula a próxima execução pulando dias não permitidos e congelamentos.
 
     ``tipo`` = ``intervalo`` (a cada ``intervalo_min`` minutos), ``diario``
     (``hora`` HH:MM) ou ``cron`` (5 campos). Fins de semana/feriados podem ser
-    excluídos e ``dias_semana`` (1=seg … 7=dom) restringe os dias.
+    excluídos e ``dias_semana`` (1=seg … 7=dom) restringe os dias. Janelas de
+    congelamento ativas também são puladas.
     """
     momento = _proximo_candidato(tipo, intervalo_min, hora, base, expressao)
     for _ in range(60 * 24 * 366):  # no máximo ~1 ano em minutos
-        if _dia_permitido(momento, dias_semana, incluir_fins, incluir_feriados):
-            break
-        momento = _avancar_candidato(tipo, intervalo_min, hora, momento, expressao)
-    return _formatar(momento)
+        if not _dia_permitido(momento, dias_semana, incluir_fins, incluir_feriados):
+            momento = _avancar_candidato(tipo, intervalo_min, hora, momento, expressao)
+            continue
+        fim = _fim_do_congelamento(momento)
+        if fim is None:
+            return _formatar(momento)
+        momento = _proximo_candidato(tipo, intervalo_min, hora, fim, expressao)
+    raise ValueError("Não foi possível calcular a próxima execução fora das janelas de congelamento.")
 
 
 def _proximo_candidato(
@@ -904,6 +974,147 @@ def disparar_trigger(trigger_id: int) -> dict[str, Any] | None:
     return trigger
 
 
+def _congelamento_publico(linha: dict[str, Any] | None) -> dict[str, Any] | None:
+    if linha is None:
+        return None
+    item = dict(linha)
+    item["ativo"] = int(item.get("ativo") or 0)
+    return item
+
+
+def listar_congelamentos() -> list[dict[str, Any]]:
+    return [_congelamento_publico(item) or {} for item in _listar_congelamentos_brutos()]
+
+
+def obter_congelamento(congelamento_id: int) -> dict[str, Any] | None:
+    return _congelamento_publico(_obter_congelamento_bruto(congelamento_id))
+
+
+def criar_congelamento(
+    nome: str,
+    tipo: str = CONGELAMENTO_SEMANAL,
+    hora_inicio: str = "23:00",
+    hora_fim: str = "06:00",
+    data: str | None = None,
+    dia_semana: int | None = None,
+    ativo: bool = True,
+    ator: str | None = None,
+) -> dict[str, Any]:
+    """Cria uma janela de manutenção que pausa agendamentos automáticos."""
+    nome = str(nome or "").strip()
+    if not nome:
+        raise ValueError("Informe um nome para o congelamento.")
+    tipo = str(tipo or CONGELAMENTO_SEMANAL).strip().lower()
+    if tipo not in CONGELAMENTO_TIPOS:
+        raise ValueError("Tipo de congelamento inválido.")
+
+    inicio = _hhmm(hora_inicio, "hora_inicio")
+    fim = _hhmm(hora_fim, "hora_fim")
+    if inicio == fim:
+        raise ValueError("Os horários de início e fim não podem ser iguais.")
+
+    data_normalizada: str | None = None
+    dia_normalizado: int | None = None
+    if tipo == CONGELAMENTO_DATA:
+        try:
+            data_normalizada = datetime.strptime(str(data or ""), "%Y-%m-%d").date().isoformat()
+        except ValueError as erro:
+            raise ValueError("Data deve estar no formato AAAA-MM-DD.") from erro
+    else:
+        try:
+            dia_normalizado = int(dia_semana or 0)
+        except (TypeError, ValueError) as erro:
+            raise ValueError("Dia da semana deve ser 1 (seg) a 7 (dom).") from erro
+        if not 1 <= dia_normalizado <= 7:
+            raise ValueError("Dia da semana deve ser 1 (seg) a 7 (dom).")
+
+    with conectar() as conexao:
+        cursor = conexao.execute(
+            """
+            INSERT INTO congelamentos
+                (nome, tipo, data, dia_semana, hora_inicio, hora_fim, ativo, criado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                nome, tipo, data_normalizada, dia_normalizado, inicio, fim,
+                int(bool(ativo)), agora_iso(),
+            ),
+        )
+        congelamento_id = int(cursor.lastrowid or 0)
+
+    registrar_auditoria(
+        "congelar",
+        recurso=f"congelamento:{nome}",
+        ator=ator,
+        detalhe=f"{tipo} {data_normalizada or dia_normalizado} {inicio}-{fim}",
+    )
+    logger.info(f"[lagoa] congelamento #{congelamento_id} criado ({nome}: {inicio}-{fim})")
+    _reagendar_triggers_congelados()
+    return _congelamento_publico(_obter_congelamento_bruto(congelamento_id)) or {}
+
+
+def definir_congelamento_ativo(
+    congelamento_id: int, ativo: bool, ator: str | None = None
+) -> dict[str, Any] | None:
+    """Ativa/pausa uma janela de congelamento."""
+    if _obter_congelamento_bruto(congelamento_id) is None:
+        return None
+    with conectar() as conexao:
+        conexao.execute(
+            "UPDATE congelamentos SET ativo = ? WHERE id = ?",
+            (1 if ativo else 0, congelamento_id),
+        )
+    registrar_auditoria(
+        "congelar",
+        recurso=f"congelamento:{congelamento_id}",
+        ator=ator,
+        detalhe="ativado" if ativo else "pausado",
+    )
+    if ativo:
+        _reagendar_triggers_congelados()
+    return _congelamento_publico(_obter_congelamento_bruto(congelamento_id))
+
+
+def apagar_congelamento(congelamento_id: int, ator: str | None = None) -> bool:
+    """Remove uma janela de congelamento."""
+    if _obter_congelamento_bruto(congelamento_id) is None:
+        return False
+    with conectar() as conexao:
+        conexao.execute("DELETE FROM congelamentos WHERE id = ?", (congelamento_id,))
+    registrar_auditoria(
+        "congelar",
+        recurso=f"congelamento:{congelamento_id}",
+        ator=ator,
+        detalhe="removido",
+    )
+    logger.info(f"[lagoa] congelamento #{congelamento_id} removido")
+    return True
+
+
+def _reagendar_triggers_congelados() -> None:
+    agora = datetime.now()
+    for trigger in _listar_triggers_brutos():
+        if not trigger.get("ativo") or not trigger.get("proxima_execucao"):
+            continue
+        try:
+            proxima = _para_datetime(trigger["proxima_execucao"])
+            fim = _fim_do_congelamento(proxima)
+            if fim is None:
+                continue
+            nova = _proxima_do_trigger(trigger, max(fim, agora))
+            with conectar() as conexao:
+                conexao.execute(
+                    "UPDATE triggers SET proxima_execucao = ? WHERE id = ?",
+                    (nova, trigger["id"]),
+                )
+            logger.info(
+                f"[lagoa] trigger #{trigger['id']} reagendado para {nova} "
+                "(congelamento produtivo)"
+            )
+        except ValueError as erro:
+            logger.warning(f"[lagoa] trigger #{trigger['id']} sem nova data: {erro}")
+
+
 def _proxima_do_trigger(trigger: dict[str, Any], base: datetime) -> str:
     return _proxima_execucao(
         trigger["tipo"],
@@ -924,6 +1135,7 @@ def verificar_triggers() -> int:
     o agendamento é apenas reagendado — sem criar job.
     """
     agora = datetime.now()
+    fim_congelamento = _fim_do_congelamento(agora)
     disparados = 0
     for trigger in _listar_triggers_brutos():
         if not trigger["ativo"] or not trigger["proxima_execucao"]:
@@ -937,7 +1149,7 @@ def verificar_triggers() -> int:
             bool(trigger.get("incluir_fins", 1)),
             bool(trigger.get("incluir_feriados", 1)),
         )
-        if permitido:
+        if permitido and fim_congelamento is None:
             criar_job(
                 trigger["processo_id"],
                 trigger["maquina_id"],
@@ -945,7 +1157,13 @@ def verificar_triggers() -> int:
                 mensagem=f"agendado pelo trigger #{trigger['id']}",
             )
             disparados += 1
-        proxima = _proxima_do_trigger(trigger, agora)
+        elif fim_congelamento is not None:
+            logger.info(
+                f"[lagoa] trigger #{trigger['id']} aguardando o fim do "
+                "congelamento produtivo"
+            )
+        base = fim_congelamento if fim_congelamento is not None else agora
+        proxima = _proxima_do_trigger(trigger, base)
         with conectar() as conexao:
             conexao.execute(
                 "UPDATE triggers SET ultima_execucao = ?, proxima_execucao = ? WHERE id = ?",
@@ -2390,6 +2608,7 @@ def montar_painel() -> dict[str, Any]:
         "processos": listar_processos(),
         "jobs": listar_jobs(limite=100),
         "triggers": listar_triggers(),
+        "congelamentos": listar_congelamentos(),
         "fluxos": listar_fluxos(),
         "assets": listar_assets(mascarar=True),
         "asset_info": {"tipos": list(ASSET_TIPOS)},
@@ -2456,6 +2675,9 @@ def revisao() -> str:
               (SELECT COUNT(*) FROM filas) AS nf,
               (SELECT COUNT(*) FROM fila_processos) AS nfp,
                (SELECT COUNT(*) FROM triggers) AS nt,
+               (SELECT COUNT(*) FROM congelamentos) AS nc,
+               (SELECT COALESCE(GROUP_CONCAT(id || ':' || ativo || ':' || hora_inicio || '-' || hora_fim, '|'), '')
+                  FROM (SELECT id, ativo, hora_inicio, hora_fim FROM congelamentos ORDER BY id)) AS cg,
                (SELECT COUNT(*) FROM fluxos_pdd) AS nflux,
                (SELECT COALESCE(GROUP_CONCAT(id || ':' || versao, '|'), '')
                   FROM (SELECT id, versao FROM fluxos_pdd ORDER BY id)) AS fv,
@@ -2490,6 +2712,12 @@ __all__ = [
     "concluir_job",
     "criar_trigger",
     "listar_triggers",
+    "congelamento_ativo",
+    "criar_congelamento",
+    "listar_congelamentos",
+    "obter_congelamento",
+    "definir_congelamento_ativo",
+    "apagar_congelamento",
     "listar_fluxos",
     "obter_fluxo",
     "criar_fluxo",

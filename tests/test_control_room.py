@@ -1,6 +1,6 @@
 """Testes do orquestrador (Lagoa): máquinas, jobs, tags, triggers e assets."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from core.control_room import banco as banco_orq
 from core.control_room import servico
@@ -191,6 +191,83 @@ def test_apagar_trigger():
     trigger = servico.criar_trigger(processo["id"], tipo="intervalo", intervalo_min=10)
     servico.apagar_trigger(trigger["id"])
     assert servico.listar_triggers() == []
+
+
+# ----------------------------------------------------------------------
+# Congelamento produtivo
+# ----------------------------------------------------------------------
+def test_congelamento_crud_e_painel():
+    janela = servico.criar_congelamento(
+        "Manutenção semanal", tipo="semanal", dia_semana=6,
+        hora_inicio="23:00", hora_fim="06:00",
+    )
+    assert janela["nome"] == "Manutenção semanal"
+    assert janela["ativo"] == 1
+    assert servico.obter_congelamento(janela["id"]) is not None
+    assert len(servico.listar_congelamentos()) == 1
+    assert servico.montar_painel()["congelamentos"][0]["id"] == janela["id"]
+
+    pausada = servico.definir_congelamento_ativo(janela["id"], False)
+    assert pausada["ativo"] == 0
+    assert servico.congelamento_ativo(datetime(2026, 12, 5, 23, 30)) is None
+
+    assert servico.apagar_congelamento(janela["id"]) is True
+    assert servico.listar_congelamentos() == []
+    assert servico.apagar_congelamento(9999) is False
+
+
+def test_congelamento_ativo_cobre_virada_de_dia():
+    servico.criar_congelamento(
+        "Madrugada de domingo", tipo="semanal", dia_semana=7,
+        hora_inicio="23:00", hora_fim="06:00",
+    )
+    assert servico.congelamento_ativo(datetime(2026, 12, 6, 23, 30)) is not None
+    assert servico.congelamento_ativo(datetime(2026, 12, 7, 2, 0)) is not None
+    assert servico.congelamento_ativo(datetime(2026, 12, 7, 6, 0)) is None
+    assert servico.congelamento_ativo(datetime(2026, 12, 7, 22, 59)) is None
+
+
+def test_proxima_execucao_pula_congelamento():
+    servico.criar_congelamento(
+        "Bloqueio da manhã", tipo="semanal", dia_semana=1,
+        hora_inicio="08:00", hora_fim="12:00",
+    )
+    base = datetime(2026, 12, 7, 7, 0)  # segunda-feira
+    proxima = servico._proxima_execucao("diario", None, "09:00", base=base)
+    assert proxima.startswith("2026-12-08 09:00")
+
+
+def test_verificar_triggers_nao_dispara_durante_congelamento():
+    agora = datetime.now()
+    inicio = agora - timedelta(minutes=1)
+    fim = agora + timedelta(hours=1)
+    servico.criar_congelamento(
+        "Janela agora", tipo="data", data=agora.date().isoformat(),
+        hora_inicio=inicio.strftime("%H:%M"), hora_fim=fim.strftime("%H:%M"),
+    )
+    processo = _criar_processo()
+    trigger = servico.criar_trigger(processo["id"], tipo="intervalo", intervalo_min=5)
+    with banco_orq.conectar() as conexao:
+        conexao.execute(
+            "UPDATE triggers SET proxima_execucao = '2000-01-01 00:00:00.000' WHERE id = ?",
+            (trigger["id"],),
+        )
+
+    assert servico.verificar_triggers() == 0
+    assert servico.listar_jobs(limite=10) == []
+    assert servico.listar_triggers()[0]["proxima_execucao"] > agora.strftime("%Y-%m-%d %H:%M")
+
+
+def test_revisao_inclui_congelamento():
+    r0 = servico.revisao()
+    janela = servico.criar_congelamento(
+        "Revisão", tipo="semanal", dia_semana=3, hora_inicio="22:00", hora_fim="23:00"
+    )
+    r1 = servico.revisao()
+    servico.definir_congelamento_ativo(janela["id"], False)
+    r2 = servico.revisao()
+    assert r0 != r1
+    assert r1 != r2
 
 
 # ----------------------------------------------------------------------

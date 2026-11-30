@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=7">
+    <link rel="stylesheet" href="estilo.css?v=8">
 </head>
 <body>
     <div class="layout">
@@ -273,6 +273,63 @@
                                                 <th>Dias</th><th>Próximo</th><th>Status</th><th>Ações</th></tr>
                                         </thead>
                                         <tbody id="corpo-triggers"></tbody>
+                                    </table>
+                                </div>
+
+                                <div class="barra-acoes congelamento-topo">
+                                    <button type="button" class="botao-secundario" id="btn-novo-congelamento">+ Janela de congelamento</button>
+                                    <span class="dica">Pausa só os disparos automáticos durante a manutenção. Execuções manuais continuam liberadas.</span>
+                                </div>
+
+                                <form class="form-agendamento oculto" id="form-congelamento">
+                                    <div class="campo">
+                                        <label for="cg-nome">Nome</label>
+                                        <input type="text" id="cg-nome" placeholder="Ex.: manutenção noturna" required style="min-width:180px">
+                                    </div>
+                                    <div class="campo">
+                                        <label for="cg-tipo">Repetição</label>
+                                        <select id="cg-tipo" style="width:150px">
+                                            <option value="semanal">Semanal</option>
+                                            <option value="data">Data única</option>
+                                        </select>
+                                    </div>
+                                    <div class="campo" id="campo-cg-dia">
+                                        <label for="cg-dia">Dia</label>
+                                        <select id="cg-dia" style="width:130px">
+                                            <option value="1">Segunda</option>
+                                            <option value="2">Terça</option>
+                                            <option value="3">Quarta</option>
+                                            <option value="4">Quinta</option>
+                                            <option value="5">Sexta</option>
+                                            <option value="6" selected>Sábado</option>
+                                            <option value="7">Domingo</option>
+                                        </select>
+                                    </div>
+                                    <div class="campo oculto" id="campo-cg-data">
+                                        <label for="cg-data">Data</label>
+                                        <input type="date" id="cg-data" style="width:150px">
+                                    </div>
+                                    <div class="campo">
+                                        <label for="cg-inicio">Início</label>
+                                        <input type="time" id="cg-inicio" value="23:00" style="width:120px">
+                                    </div>
+                                    <div class="campo">
+                                        <label for="cg-fim">Fim</label>
+                                        <input type="time" id="cg-fim" value="06:00" style="width:120px">
+                                    </div>
+                                    <div class="campo campo-botao">
+                                        <button type="submit" class="botao-primario">Congelar</button>
+                                        <button type="button" class="botao-secundario" id="cg-cancelar">Cancelar</button>
+                                    </div>
+                                </form>
+
+                                <div class="tabela-envolucro" id="tabela-congelamentos">
+                                    <table class="tabela">
+                                        <thead>
+                                            <tr><th>#</th><th>Janela</th><th>Quando</th><th>Horário</th>
+                                                <th>Status</th><th>Ações</th></tr>
+                                        </thead>
+                                        <tbody id="corpo-congelamentos"></tbody>
                                     </table>
                                 </div>
                             </div>
@@ -733,6 +790,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=7"></script>
+    <script src="painel.js?v=8"></script>
 </body>
 </html>

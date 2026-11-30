@@ -154,7 +154,7 @@ def _permissao_da_rota(metodo: str, rota: str) -> str | None:
         return "assets.gerir"
     if rota.startswith("/api/orq/filas"):
         return "filas.gerir"
-    if rota.startswith("/api/orq/triggers"):
+    if rota.startswith(("/api/orq/triggers", "/api/orq/congelamentos")):
         return "triggers.gerir"
     if rota.startswith("/api/orq/fluxos"):
         return "pdd.gerir"
@@ -319,6 +319,8 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(200, {"alertas": servico.listar_alertas()})
         elif rota == "/api/orq/jobs":
             self._json(200, {"jobs": servico.listar_jobs(limite=100)})
+        elif rota == "/api/orq/congelamentos":
+            self._json(200, {"congelamentos": servico.listar_congelamentos()})
         elif rota.startswith("/api/orq/jobs/"):
             self._obter_job(rota)
         elif rota.startswith("/api/orq/processos/") and rota.endswith("/variaveis"):
@@ -607,6 +609,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
         # /api/orq/agente/<nome>/<acao>
         elif len(partes) == 5 and partes[:3] == ["api", "orq", "agente"]:
             self._acao_agente(partes[3], partes[4], corpo)
+        # /api/orq/congelamentos  e  /api/orq/congelamentos/<id>/<acao>
+        elif partes == ["api", "orq", "congelamentos"]:
+            self._criar_congelamento(corpo)
+        elif len(partes) == 5 and partes[:3] == ["api", "orq", "congelamentos"]:
+            self._acao_congelamento(partes[3], partes[4], corpo)
         # /api/orq/triggers  e  /api/orq/triggers/<id>/remover
         elif partes == ["api", "orq", "triggers"]:
             self._criar_trigger(corpo)
@@ -1109,6 +1116,48 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(404, {"erro": "Agendamento não encontrado."})
             return
         self._json(200, {"trigger": trigger})
+
+    def _criar_congelamento(self, corpo: dict) -> None:
+        try:
+            congelamento = servico.criar_congelamento(
+                nome=corpo.get("nome") or "",
+                tipo=corpo.get("tipo") or servico.CONGELAMENTO_SEMANAL,
+                hora_inicio=corpo.get("hora_inicio") or "23:00",
+                hora_fim=corpo.get("hora_fim") or "06:00",
+                data=corpo.get("data"),
+                dia_semana=corpo.get("dia_semana"),
+                ativo=bool(corpo.get("ativo", True)),
+                ator=corpo.get("ator"),
+            )
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
+        self._json(201, {"congelamento": congelamento})
+
+    def _acao_congelamento(self, pedaco: str, acao: str, corpo: dict) -> None:
+        if not pedaco.isdigit():
+            self._json(400, {"erro": "Id de congelamento inválido."})
+            return
+        congelamento_id = int(pedaco)
+        if acao == "remover":
+            if not servico.apagar_congelamento(congelamento_id, ator=corpo.get("ator")):
+                self._json(404, {"erro": "Congelamento não encontrado."})
+                return
+            self._json(200, {"ok": True})
+            return
+        if acao == "ativo":
+            ativo = corpo.get("ativo", True)
+            congelamento = servico.definir_congelamento_ativo(
+                congelamento_id,
+                ativo if isinstance(ativo, bool) else str(ativo).lower() in ("1", "true", "sim"),
+                ator=corpo.get("ator"),
+            )
+            if congelamento is None:
+                self._json(404, {"erro": "Congelamento não encontrado."})
+                return
+            self._json(200, {"congelamento": congelamento})
+            return
+        self._json(404, {"erro": "Ação de congelamento desconhecida."})
 
     def _criar_asset(self, corpo: dict) -> None:
         nome = (corpo.get("nome") or "").strip()

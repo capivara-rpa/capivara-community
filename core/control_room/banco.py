@@ -162,6 +162,18 @@ CREATE TABLE IF NOT EXISTS triggers (
     FOREIGN KEY (maquina_id)  REFERENCES maquinas (id)
 );
 
+CREATE TABLE IF NOT EXISTS congelamentos (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome        TEXT    NOT NULL,
+    tipo        TEXT    NOT NULL DEFAULT 'semanal',
+    data        TEXT,
+    dia_semana  INTEGER,
+    hora_inicio TEXT    NOT NULL,
+    hora_fim    TEXT    NOT NULL,
+    ativo       INTEGER NOT NULL DEFAULT 1,
+    criado_em   TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS fluxos_pdd (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     nome              TEXT    NOT NULL UNIQUE,
@@ -538,6 +550,7 @@ def apagar_tudo() -> None:
     """Remove máquinas, processos, jobs, triggers, assets, filas e identidade."""
     with conectar() as conexao:
         conexao.execute("DELETE FROM fluxos_pdd")
+        conexao.execute("DELETE FROM congelamentos")
         conexao.execute("DELETE FROM itens_fila")
         conexao.execute("DELETE FROM fila_processos")
         conexao.execute("DELETE FROM filas")
@@ -582,6 +595,23 @@ SELECT t.*,
   LEFT JOIN processos p ON p.id = t.processo_id
   LEFT JOIN maquinas  m ON m.id = t.maquina_id
 """
+
+
+# ----------------------------------------------------------------------
+# Congelamentos produtivos (janelas de manutenção)
+# ----------------------------------------------------------------------
+def listar_congelamentos() -> list[dict[str, Any]]:
+    with conectar() as conexao:
+        return _linhas(conexao, "SELECT * FROM congelamentos ORDER BY id")
+
+
+def obter_congelamento(congelamento_id: int) -> dict[str, Any] | None:
+    with conectar() as conexao:
+        return _linha(
+            conexao,
+            "SELECT * FROM congelamentos WHERE id = ?",
+            (congelamento_id,),
+        )
 
 
 # ----------------------------------------------------------------------
