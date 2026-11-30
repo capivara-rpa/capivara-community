@@ -21,6 +21,7 @@ __all__ = [
     "fila",
     "interacao",
     "notificacoes",
+    "sap",
     "seguranca",
     "sistema",
     "texto",
@@ -36,6 +37,16 @@ __all__ = [
     "api_put",
     "api_upload",
     "Navegador",
+    "ClienteSAP",
+    "sap_capacidades",
+    "sap_consultar_job",
+    "sap_criar_cliente",
+    "sap_enviar_documento",
+    "sap_extrair_documento",
+    "sap_listar_clientes",
+    "sap_remover_cliente",
+    "sap_salvar_resultado",
+    "sap_token",
 ]
 
 _MODULOS = {
@@ -46,6 +57,7 @@ _MODULOS = {
     "fila",
     "interacao",
     "notificacoes",
+    "sap",
     "seguranca",
     "sistema",
     "texto",
@@ -64,6 +76,16 @@ _FUNCOES = {
     "api_put": "core.rpa.api",
     "api_upload": "core.rpa.api",
     "Navegador": "core.rpa.browser",
+    "ClienteSAP": "core.rpa.sap",
+    "sap_capacidades": "core.rpa.sap",
+    "sap_consultar_job": "core.rpa.sap",
+    "sap_criar_cliente": "core.rpa.sap",
+    "sap_enviar_documento": "core.rpa.sap",
+    "sap_extrair_documento": "core.rpa.sap",
+    "sap_listar_clientes": "core.rpa.sap",
+    "sap_remover_cliente": "core.rpa.sap",
+    "sap_salvar_resultado": "core.rpa.sap",
+    "sap_token": "core.rpa.sap",
 }
 
 

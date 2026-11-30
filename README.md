@@ -239,6 +239,13 @@ USUARIO=
 SENHA=
 API_BASE_URL=
 API_TOKEN=
+SAP_DOCAI_API_URL=
+SAP_DOCAI_TOKEN_URL=
+SAP_DOCAI_CLIENT_ID=
+SAP_DOCAI_CLIENT_SECRET=
+SAP_DOCAI_CLIENTE_ID=default
+SAP_DOCAI_TIPO_DOCUMENTO=invoice
+SAP_DOCAI_SERVICE_KEY=
 SMTP_SERVIDOR=
 SMTP_PORTA=465
 SMTP_USUARIO=
@@ -309,6 +316,7 @@ robô. Tudo em português, com log automático e sem dependência nova:
 | `arquivo` | `core/rpa/arquivo.py` | + JSON/INI, hash, comparar, últimas linhas, juntar/dividir e tamanho |
 | `dados` | `core/rpa/dados.py` | + renomear, deduplicar, preencher, ordenar, pivotar, melt, Markdown e percentual |
 | `api` | `core/rpa/api.py` | + PATCH/HEAD, upload multipart e download para arquivo |
+| `sap` | `core/rpa/sap.py` | SAP Document AI: token OAuth, capacidades, clientes, upload e extração de documentos |
 | `email` | `core/rpa/email.py` | + HTML, CC/BCC, Reply-To e teste de SMTP |
 | `Navegador` | `core/rpa/browser.py` | + texto/HTML da página, tabelas, cookies, abas, alertas, JS e captura de elemento |
 | `tracktab` | `core/rpa/tracktab.py` | + buscar/obter seletor (exports da Capivara Captura), listar, CSV, resumo e combinar |

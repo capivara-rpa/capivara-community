@@ -91,6 +91,17 @@ API_BASE_URL = os.getenv("API_BASE_URL", "")
 API_TOKEN = os.getenv("API_TOKEN", "")
 
 # ----------------------------------------------------------------------
+# SAP Document AI (Document Information Extraction)
+# ----------------------------------------------------------------------
+SAP_DOCAI_API_URL = os.getenv("SAP_DOCAI_API_URL", "")
+SAP_DOCAI_TOKEN_URL = os.getenv("SAP_DOCAI_TOKEN_URL", "")
+SAP_DOCAI_CLIENT_ID = os.getenv("SAP_DOCAI_CLIENT_ID", "")
+SAP_DOCAI_CLIENT_SECRET = os.getenv("SAP_DOCAI_CLIENT_SECRET", "")
+SAP_DOCAI_CLIENTE_ID = os.getenv("SAP_DOCAI_CLIENTE_ID", "default")
+SAP_DOCAI_TIPO_DOCUMENTO = os.getenv("SAP_DOCAI_TIPO_DOCUMENTO", "invoice")
+SAP_DOCAI_SERVICE_KEY = os.getenv("SAP_DOCAI_SERVICE_KEY", "")
+
+# ----------------------------------------------------------------------
 # E-mail / SMTP
 # ----------------------------------------------------------------------
 SMTP_SERVIDOR = os.getenv("SMTP_SERVIDOR", "")

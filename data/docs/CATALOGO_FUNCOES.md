@@ -141,6 +141,41 @@ if resposta.status_code == 200:
 
 ---
 
+## 🧾 SAP Document AI — `from core.rpa import sap`
+
+Comandos em português para a **Document API** do SAP Document AI
+(Document Information Extraction). Credenciais vêm do `.env` ou do service key
+do SAP BTP — nunca hardcoded.
+
+| Função | O que faz |
+|---|---|
+| `ClienteSAP.from_service_key(chave)` | Cria o cliente usando o service key do BTP |
+| `cliente.token()` | Obtém/reutiliza o token OAuth (`client_credentials`) |
+| `cliente.capacidades()` | Lista tipos/campos/enriquecimentos disponíveis |
+| `cliente.listar_clientes(limite=100)` / `criar_cliente(id, nome)` / `remover_cliente(id)` | Gerencia clientes lógicos |
+| `cliente.enviar_documento(arquivo, ...)` | Envia PDF/JPEG/PNG e retorna o `id` do job |
+| `cliente.consultar_job(id)` | Consulta status/resultado (`extractedValues=true`) |
+| `cliente.extrair_documento(arquivo, ...)` | Envia e espera até `DONE`/`FAILED` |
+| `sap_salvar_resultado(dados, destino)` | Grava o JSON retornado |
+
+```python
+from core.rpa import sap
+
+cliente = sap.ClienteSAP.from_service_key(service_key)
+resultado = cliente.extrair_documento(
+    "data/input/nota-fiscal.pdf",
+    campos_cabecalho=["documentNumber", "grossAmount"],
+    campos_linha=["description", "quantity"],
+)
+sap.sap_salvar_resultado(resultado, "data/output/nota-extraida.json")
+```
+
+Variáveis de ambiente: `SAP_DOCAI_API_URL`, `SAP_DOCAI_TOKEN_URL`,
+`SAP_DOCAI_CLIENT_ID`, `SAP_DOCAI_CLIENT_SECRET`, `SAP_DOCAI_CLIENTE_ID`,
+`SAP_DOCAI_TIPO_DOCUMENTO` e `SAP_DOCAI_SERVICE_KEY`.
+
+---
+
 ## ✉️ E-mail — `from core.rpa.email import enviar_email`
 
 ```python
