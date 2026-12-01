@@ -8,13 +8,14 @@ Hostinger, no mesmo esquema das outras páginas do portfólio (ex.:
 landing/
 ├── capivara/               site publicado em /capivara/
 │   ├── index.html
+│   ├── Capivara-Manual.pdf manual completo em PDF
 │   └── assets/
 │       ├── styles.css      tokens de design (cores, raios, sombras) no topo
 │       ├── app.js          tema claro/escuro, menu mobile, abas, copiar, animações
 │       └── img/
 │           ├── capivara.svg   mascote
 │           ├── favicon.svg
-│           └── cr_light.jpg · cr_dark.jpg · agenda.jpg   prints da Lagoa
+│           └── cr_light.jpg · cr_dark.jpg   prints da Lagoa
 └── apresentacao/           deck 16:9 (HTML/CSS + gerador PPTX)
 ```
 
