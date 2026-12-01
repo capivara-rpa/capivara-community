@@ -21,8 +21,7 @@ const el = {
     traceSub: document.getElementById("trace-sub"),
     conexao: document.getElementById("conexao"),
     conexaoTexto: document.getElementById("conexao-texto"),
-    relogio: document.getElementById("relogio"),
-    atualizado: document.getElementById("atualizado"),
+
     btnTema: document.getElementById("btn-tema"),
     temaIcone: document.getElementById("tema-icone"),
     temaTexto: document.getElementById("tema-texto"),
@@ -114,7 +113,6 @@ async function carregarPainel() {
         renderResumo(dados.resumo);
         renderFiltros(dados.resumo);
         renderLista();
-        el.atualizado.textContent = "última atualização " + hora(new Date().toISOString().replace("T", " "));
 
         if (estado.selecionada && !estado.execucoes.some((e) => e.id === estado.selecionada)) {
             estado.selecionada = null;
@@ -298,14 +296,6 @@ function renderTrace(execucao, passos) {
     el.trace.innerHTML = cabecalho + `<div class="timeline">${linhas}</div>`;
     renderLista();
 }
-
-// ---------- relógio ----------
-function tique() {
-    const agora = new Date();
-    el.relogio.textContent = agora.toLocaleTimeString("pt-BR");
-}
-setInterval(tique, 1000);
-tique();
 
 // ---------- loop ----------
 const _alvo = location.hash.match(/exec=(\d+)/);

@@ -81,8 +81,6 @@ const el = {
     filtros: document.getElementById("filtros"),
     conexao: document.getElementById("conexao"),
     conexaoTexto: document.getElementById("conexao-texto"),
-    relogio: document.getElementById("relogio"),
-    atualizado: document.getElementById("atualizado"),
     modal: document.getElementById("modal"),
     form: document.getElementById("form-job"),
     campoProcesso: document.getElementById("campo-processo"),
@@ -338,7 +336,6 @@ async function carregar() {
         if (estado.jobAberto && el.dialogJob.open) {
             atualizarJob(estado.jobAberto).catch(() => { /* ignora */ });
         }
-        el.atualizado.textContent = "última atualização " + hora(new Date().toISOString().replace("T", " "));
     } catch (erro) {
         if (String(erro.message).includes("401")) abrirLogin();
         marcarConexao(false, erro.message);
@@ -812,6 +809,43 @@ function irParaHoje() {
     carregarCalendario().catch(() => { /* ignora */ });
 }
 
+function minutosDoDiaLagoa(hhmm) {
+    const partes = String(hhmm || "00:00").split(":");
+    return Number(partes[0] || 0) * 60 + Number(partes[1] || 0);
+}
+
+function congelamentosNoDiaLagoa(chave) {
+    if (!chave) return [];
+    const [ano, mes, dia] = chave.split("-").map((valor) => Number(valor));
+    if (!ano || !mes || !dia) return [];
+    const data = new Date(ano, mes - 1, dia);
+    const diaSemana = ((data.getDay() + 6) % 7) + 1;
+    return (estado.congelamentos || []).filter((item) => {
+        if (!Number(item.ativo)) return false;
+        if (item.tipo === "data") return String(item.data || "") === chave;
+        if (item.tipo === "semanal") return Number(item.dia_semana) === diaSemana;
+        return false;
+    });
+}
+
+function estadoCongelamentoDiaLagoa(chave) {
+    const itens = congelamentosNoDiaLagoa(chave);
+    if (!itens.length) return { congelado: false, parcial: false };
+    const fimDoDia = 24 * 60;
+    let coberto = 0;
+    itens.forEach((item) => {
+        const inicio = minutosDoDiaLagoa(item.hora_inicio);
+        const fim = minutosDoDiaLagoa(item.hora_fim);
+        if (fim <= inicio) {
+            coberto += fimDoDia - inicio;
+        } else {
+            coberto += Math.max(0, Math.min(fimDoDia, fim) - inicio);
+        }
+    });
+    const congelado = coberto >= fimDoDia;
+    return { congelado, parcial: !congelado };
+}
+
 function renderCalendario() {
     if (!el.calendarioGrade) return;
     const { ano, mes, eventos } = estado.calendario;
@@ -846,6 +880,7 @@ function renderCalendario() {
     for (let dia = 1; dia <= totalDias; dia += 1) {
         const chave = `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
         const doDia = porData[chave] || [];
+        const estadoCong = estadoCongelamentoDiaLagoa(chave);
         const visiveis = doDia.slice(0, 3);
         const botoes = visiveis.map((evento) => {
             const cor = corJob(evento.status);
@@ -857,9 +892,14 @@ function renderCalendario() {
         const extra = doDia.length > visiveis.length
             ? `<span class="cal-mais">+${doDia.length - visiveis.length} mais</span>`
             : "";
+        const gelo = estadoCong.parcial ? '<span class="cal-gelo" title="Janela de congelamento neste dia (horário parcial)">🧊</span>' : "";
+        const classes = ["cal-dia"];
+        if (chave === hoje) classes.push("hoje");
+        if (estadoCong.congelado) classes.push("congelado-dia");
+        if (estadoCong.parcial) classes.push("congelado-parcial");
         partes.push(`
-            <div class="cal-dia${chave === hoje ? " hoje" : ""}">
-                <span class="cal-numero">${dia}</span>
+            <div class="${classes.join(" ")}">
+                <span class="cal-numero">${dia}</span>${gelo}
                 ${botoes}${extra}
             </div>`);
     }
@@ -2345,11 +2385,6 @@ function temaInicial() {
 
 if (btnTema) btnTema.addEventListener("click", alternarTema);
 temaInicial();
-
-// ---------- relógio + loop ----------
-function tique() { el.relogio.textContent = new Date().toLocaleTimeString("pt-BR"); }
-setInterval(tique, 1000);
-tique();
 
 // Push em tempo real (SSE): recarrega assim que algo muda. O polling abaixo
 // continua como rede de segurança (mantém o painel vivo se o SSE cair).

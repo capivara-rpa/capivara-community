@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=8">
+    <link rel="stylesheet" href="estilo.css?v=9">
 </head>
 <body>
     <div class="layout">
@@ -107,7 +107,6 @@
                     <span class="conexao" id="conexao">
                         <span class="pulso"></span><span id="conexao-texto">conectando…</span>
                     </span>
-                    <span class="relogio" id="relogio">--:--:--</span>
                     <span class="usuario" id="usuario-area" hidden>
                         <span id="usuario-nome"></span>
                         <button class="botao-secundario" id="btn-sair-topo">Sair</button>
@@ -188,12 +187,14 @@
                             </div>
 
                             <div class="painel-aba oculto" id="aba-agendamentos">
-                                <div class="barra-acoes">
+                                <div class="barra-acoes barra-acoes-agenda">
                                     <button type="button" class="botao-primario" id="btn-novo-trigger">+ Novo agendamento</button>
                                     <div class="segmentado" role="group" aria-label="Visualização dos agendamentos">
                                         <button type="button" class="botao-secundario ativo" id="btn-agenda-lista">Lista</button>
                                         <button type="button" class="botao-secundario" id="btn-agenda-calendario">Calendário</button>
                                     </div>
+                                    <span class="dica dica-agenda">Dispare uma automação em horários definidos.</span>
+                                </div>
                                     <span class="dica">Disparos automáticos por intervalo, horário ou cron.</span>
                                 </div>
 
@@ -581,7 +582,6 @@
 
             <footer class="rodape">
                 <span>Capivara · Lagoa · atualização a cada 2s</span>
-                <span id="atualizado">—</span>
             </footer>
         </div>
     </div>
@@ -790,6 +790,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=8"></script>
+    <script src="painel.js?v=9"></script>
 </body>
 </html>

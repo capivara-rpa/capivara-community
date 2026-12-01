@@ -235,17 +235,6 @@ body.embed .conteudo { margin-left: 0; min-height: 0; }
     100% { box-shadow: 0 0 0 0 rgba(31, 164, 99, 0); }
 }
 
-.relogio {
-    font-variant-numeric: tabular-nums;
-    font-size: 14px;
-    color: var(--text-secondary);
-    letter-spacing: .5px;
-    background: var(--card-bg);
-    padding: 6px 12px;
-    border-radius: 20px;
-    border: 1px solid var(--card-border);
-}
-
 /* ===================== Resumo ===================== */
 .resumo {
     display: grid;
@@ -440,7 +429,6 @@ body.embed .conteudo { margin-left: 0; min-height: 0; }
 .cartao,
 .robo,
 .conexao,
-.relogio,
 .tema-toggle {
     transition: background-color .25s ease, color .25s ease, border-color .25s ease;
 }

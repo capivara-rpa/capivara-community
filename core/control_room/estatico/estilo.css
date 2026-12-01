@@ -72,7 +72,6 @@ body {
 .item-lista,
 .bloco-detalhe,
 .conexao,
-.relogio,
 .modal form,
 input,
 select,
@@ -428,16 +427,6 @@ h1, h2, h3, h4, h5, h6 {
     0% { box-shadow: 0 0 0 0 rgba(19, 222, 185, 0.25); }
     70% { box-shadow: 0 0 0 6px rgba(19, 222, 185, 0); }
     100% { box-shadow: 0 0 0 0 rgba(19, 222, 185, 0); }
-}
-
-.relogio {
-    font-size: 12px;
-    color: var(--text-secondary);
-    background: var(--card-bg);
-    padding: 6px 12px;
-    border-radius: 20px;
-    border: 1px solid var(--card-border);
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .usuario {
@@ -1192,8 +1181,7 @@ h1, h2, h3, h4, h5, h6 {
     background: rgba(255, 255, 255, 0.03);
 }
 
-[data-theme="dark"] .conexao,
-[data-theme="dark"] .relogio {
+[data-theme="dark"] .conexao {
     box-shadow: none;
 }
 
