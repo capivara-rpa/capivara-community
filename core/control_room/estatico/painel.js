@@ -43,6 +43,7 @@ const estado = {
     pddAtual: null,
     acessoEditando: null,
     papelEditando: null,
+    licenca: null,
 };
 
 const el = {
@@ -223,6 +224,13 @@ const el = {
     pddFechar: document.getElementById("pdd-fechar"),
     pddImprimir: document.getElementById("pdd-imprimir"),
     pddBaixar: document.getElementById("pdd-baixar"),
+    licencaInfo: document.getElementById("licenca-info"),
+    formLicenca: document.getElementById("form-licenca"),
+    licencaChave: document.getElementById("licenca-chave"),
+    licencaErro: document.getElementById("licenca-erro"),
+    licencaInstalacao: document.getElementById("licenca-instalacao"),
+    btnLicencaVerificar: document.getElementById("btn-licenca-verificar"),
+    licencaRemover: document.getElementById("licenca-remover"),
 };
 
 // ---------- utilitários ----------
@@ -305,6 +313,7 @@ async function carregar() {
             alertas: dados.alertas || [],
             fluxos: dados.fluxos || [],
             sla: dados.sla || {},
+            licenca: dados.licenca || null,
             auth: !!dados.auth,
             sessao: dados.sessao || null,
         });
@@ -329,6 +338,7 @@ async function carregar() {
         renderCheckboxesPerfis(el.acessoPapeis, perfisMarcados(el.acessoPapeis));
         renderFluxos();
         renderSla();
+        renderLicenca();
         preencherProcessosSelects();
         if (estado.visaoAgenda === "calendario") {
             carregarCalendario().catch(() => { /* mantém o último render */ });
@@ -733,6 +743,86 @@ function renderTrace(passos) {
     }).join("");
 }
 
+// ---------- licença ----------
+function dataCurta(iso) {
+    if (!iso) return "—";
+    const d = new Date(String(iso).replace(" ", "T"));
+    return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString("pt-BR");
+}
+
+function renderLicenca() {
+    if (!el.licencaInfo) return;
+    const l = estado.licenca || {};
+    const limite = l.limite_maquinas == null
+        ? "ilimitado"
+        : `${Number(l.maquinas_usadas || 0)} / ${l.limite_maquinas}`;
+    const validade = l.expira_em
+        ? dataCurta(l.expira_em)
+        : (l.em_grace ? `tolerância até ${dataCurta(l.grace_ate)}` : "sem validade");
+    const verificacao = l.verificada_em ? haQuanto(l.verificada_em) : "—";
+    const situacao = l.ultimo_erro
+        ? l.ultimo_erro
+        : (l.pode_cadastrar ? "pode cadastrar máquinas" : "limite atingido");
+    el.licencaInfo.innerHTML = `
+        <div class="licenca-item"><span class="rotulo">Plano</span>
+            <span class="valor">${escapar(l.plano_rotulo || l.plano || "Free")}</span>
+            <span class="dica">${escapar(l.tenant || "uso local")}</span></div>
+        <div class="licenca-item"><span class="rotulo">Máquinas</span>
+            <span class="valor">${escapar(limite)}</span>
+            <span class="dica">${escapar(situacao)}</span></div>
+        <div class="licenca-item"><span class="rotulo">Validade</span>
+            <span class="valor">${escapar(validade)}</span>
+            <span class="dica">${l.em_grace ? "em tolerância (servidor fora)" : ""}</span></div>
+        <div class="licenca-item"><span class="rotulo">Verificação</span>
+            <span class="valor">${l.modo === "online" ? "Servidor" : "Local"}</span>
+            <span class="dica">${escapar(l.modo === "online" ? verificacao : "sem servidor configurado")}</span></div>`;
+    if (el.licencaInstalacao) el.licencaInstalacao.textContent = l.instalacao_id || "—";
+}
+
+async function ativarLicenca(ev) {
+    ev.preventDefault();
+    const chave = (el.licencaChave.value || "").trim();
+    if (!chave) {
+        el.licencaErro.textContent = "Cole a chave de licença.";
+        return;
+    }
+    el.licencaErro.textContent = "";
+    try {
+        const dados = await enviarJSON("/api/orq/licenca", { chave });
+        estado.licenca = dados.licenca || estado.licenca;
+        el.licencaChave.value = "";
+        renderLicenca();
+        if (estado.licenca && estado.licenca.ultimo_erro) {
+            el.licencaErro.textContent = estado.licenca.ultimo_erro;
+        }
+    } catch (erro) {
+        el.licencaErro.textContent = erro.message;
+    }
+}
+
+async function verificarLicenca() {
+    el.licencaErro.textContent = "";
+    try {
+        const dados = await enviarJSON("/api/orq/licenca/verificar", {});
+        estado.licenca = dados.licenca || estado.licenca;
+        renderLicenca();
+    } catch (erro) {
+        el.licencaErro.textContent = erro.message;
+    }
+}
+
+async function removerLicenca() {
+    if (!confirm("Remover a licença e voltar ao plano Free?")) return;
+    el.licencaErro.textContent = "";
+    try {
+        const dados = await enviarJSON("/api/orq/licenca", { chave: "" });
+        estado.licenca = dados.licenca || estado.licenca;
+        renderLicenca();
+    } catch (erro) {
+        el.licencaErro.textContent = erro.message;
+    }
+}
+
 // ---------- abas ----------
 const TITULOS = {
     jobs: ["Lagoa", "Onde a mágica das capivaras acontece"],
@@ -744,6 +834,7 @@ const TITULOS = {
     assets: ["Credenciais", "Segredos e credenciais usadas pelos robôs"],
     auditoria: ["Auditoria", "Histórico de ações da Lagoa"],
     usuarios: ["Usuários", "Pessoas, papéis e permissões de acesso"],
+    licenca: ["Licença", "Plano da instalação, máquinas e validade"],
 };
 
 function trocarAba(aba) {
@@ -2270,6 +2361,9 @@ if (el.calPrev) el.calPrev.addEventListener("click", () => mudarMes(-1));
 if (el.calNext) el.calNext.addEventListener("click", () => mudarMes(1));
 if (el.calHoje) el.calHoje.addEventListener("click", irParaHoje);
 if (el.formVariaveis) el.formVariaveis.addEventListener("submit", salvarVariaveis);
+if (el.formLicenca) el.formLicenca.addEventListener("submit", ativarLicenca);
+if (el.btnLicencaVerificar) el.btnLicencaVerificar.addEventListener("click", verificarLicenca);
+if (el.licencaRemover) el.licencaRemover.addEventListener("click", removerLicenca);
 if (el.variaveisCancelar) el.variaveisCancelar.addEventListener("click", () => el.dialogVariaveis.close());
 if (el.btnNovoFluxo) el.btnNovoFluxo.addEventListener("click", novoFluxo);
 if (el.formFluxo) el.formFluxo.addEventListener("submit", salvarFluxo);

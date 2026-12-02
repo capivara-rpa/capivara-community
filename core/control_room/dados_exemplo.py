@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from loguru import logger
 
-from core.control_room import servico
+from core.control_room import licenca, servico
 from core.control_room.banco import (
     JOB_CONCLUIDO,
     JOB_FALHOU,
@@ -56,6 +56,8 @@ def popular(reimprimir: bool = True) -> None:
     """Recria a Lagoa com máquinas, processos e jobs de exemplo."""
     iniciar_banco()
     apagar_tudo()
+    # Os dados de exemplo usam mais de uma máquina; libera o limite local.
+    licenca.aplicar_resposta({"plano": "premium", "tenant": "exemplo"})
     servico.garantir_processos_exemplo()
 
     m1 = servico.registrar_maquina("maquina-01", tags="financeiro,sp", info="Windows Server 2022")

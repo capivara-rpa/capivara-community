@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=9">
+    <link rel="stylesheet" href="estilo.css?v=10">
 </head>
 <body>
     <div class="layout">
@@ -77,6 +77,12 @@
                         <button type="button" class="nav-link" data-secao="usuarios">
                             <span class="nav-icon">👤</span>
                             <span class="nav-texto">Usuários</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="licenca">
+                        <button type="button" class="nav-link" data-secao="licenca">
+                            <span class="nav-icon">🔖</span>
+                            <span class="nav-texto">Licença</span>
                         </button>
                     </li>
                 </ul>
@@ -533,6 +539,28 @@
                 </div>
             </div>
 
+                            <div class="painel-aba oculto" id="aba-licenca">
+                                <div class="barra-acoes">
+                                    <div>
+                                        <h4 class="subtitulo">Plano da instalação</h4>
+                                        <span class="dica">Sem licença, a Lagoa roda no Free com 1 máquina. Licenças pagas são validadas no servidor central.</span>
+                                    </div>
+                                    <div class="acoes">
+                                        <button type="button" class="botao-secundario" id="btn-licenca-verificar">Verificar agora</button>
+                                    </div>
+                                </div>
+                                <div id="licenca-info" class="licenca-grade"></div>
+                                <form class="form-linha" id="form-licenca">
+                                    <input type="text" id="licenca-chave" placeholder="chave de licença" autocomplete="off" style="width:320px">
+                                    <button type="submit" class="botao-primario">Ativar licença</button>
+                                    <button type="button" class="botao-secundario" id="licenca-remover">Remover</button>
+                                </form>
+                                <p id="licenca-erro" class="erro"></p>
+                                <p class="dica">
+                                    Instalação: <code id="licenca-instalacao">—</code>
+                                </p>
+                            </div>
+
                             <div class="painel-aba oculto" id="aba-usuarios">
                                 <div class="barra-acoes">
                                     <div>
@@ -790,6 +818,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=9"></script>
+    <script src="painel.js?v=10"></script>
 </body>
 </html>

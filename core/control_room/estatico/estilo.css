@@ -2066,8 +2066,28 @@ button.nav-link {
     box-shadow: 0 0 0 3px rgba(31, 164, 99, 0.12);
 }
 
+.licenca-grade {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin: 4px 0 16px;
+}
+.licenca-item {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+.licenca-item .rotulo { display: block; margin-bottom: 6px; }
+.licenca-item .valor { font-size: 18px; font-weight: 700; }
+.licenca-item .dica { display: block; margin-top: 4px; }
+
 @media (max-width: 1000px) {
     .desempenho { grid-template-columns: 1fr; }
+    .licenca-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+    .licenca-grade { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
     .cal-dia { min-height: 72px; padding: 4px; }

@@ -334,6 +334,22 @@ CREATE TABLE IF NOT EXISTS sessoes (
     FOREIGN KEY (usuario_id) REFERENCES usuarios (id)
 );
 
+CREATE TABLE IF NOT EXISTS licenca (
+    id              INTEGER PRIMARY KEY CHECK (id = 1),
+    instalacao_id   TEXT    NOT NULL,
+    plano           TEXT    NOT NULL DEFAULT 'free',
+    limite_maquinas INTEGER,
+    chave           TEXT,
+    tenant          TEXT,
+    token           TEXT,
+    verificada_em   TEXT,
+    expira_em       TEXT,
+    grace_ate       TEXT,
+    ultimo_erro     TEXT,
+    criado_em       TEXT    NOT NULL,
+    atualizado_em   TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
 CREATE INDEX IF NOT EXISTS idx_jobs_maquina ON jobs (maquina_id);
 CREATE INDEX IF NOT EXISTS idx_maquinas_nome ON maquinas (nome);
@@ -436,6 +452,59 @@ def obter_maquina_por_nome(nome: str) -> dict[str, Any] | None:
 def listar_maquinas() -> list[dict[str, Any]]:
     with conectar() as conexao:
         return _linhas(conexao, "SELECT * FROM maquinas ORDER BY nome")
+
+
+# ----------------------------------------------------------------------
+# Licença (linha única, id = 1)
+# ----------------------------------------------------------------------
+_CAMPOS_LICENCA = (
+    "instalacao_id",
+    "plano",
+    "limite_maquinas",
+    "chave",
+    "tenant",
+    "token",
+    "verificada_em",
+    "expira_em",
+    "grace_ate",
+    "ultimo_erro",
+    "atualizado_em",
+)
+
+
+def obter_licenca() -> dict[str, Any] | None:
+    with conectar() as conexao:
+        return _linha(conexao, "SELECT * FROM licenca WHERE id = 1")
+
+
+def garantir_licenca(instalacao_id: str, criado_em: str) -> dict[str, Any]:
+    """Cria a licença local (plano Free) se ainda não existir."""
+    with conectar() as conexao:
+        conexao.execute(
+            """
+            INSERT INTO licenca (id, instalacao_id, plano, limite_maquinas, criado_em, atualizado_em)
+            VALUES (1, ?, 'free', 1, ?, ?)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            (instalacao_id, criado_em, criado_em),
+        )
+    return obter_licenca() or {}
+
+
+def atualizar_licenca(campos: dict[str, Any]) -> dict[str, Any]:
+    """Atualiza só os campos conhecidos da licença local."""
+    dados = {nome: valor for nome, valor in campos.items() if nome in _CAMPOS_LICENCA}
+    if dados:
+        colunas = ", ".join(f"{nome} = ?" for nome in dados)
+        with conectar() as conexao:
+            conexao.execute(f"UPDATE licenca SET {colunas} WHERE id = 1", tuple(dados.values()))
+    return obter_licenca() or {}
+
+
+def contar_maquinas() -> int:
+    with conectar() as conexao:
+        linha = conexao.execute("SELECT COUNT(*) AS total FROM maquinas").fetchone()
+    return int(linha["total"]) if linha else 0
 
 
 # ----------------------------------------------------------------------
@@ -549,6 +618,7 @@ SELECT j.*,
 def apagar_tudo() -> None:
     """Remove máquinas, processos, jobs, triggers, assets, filas e identidade."""
     with conectar() as conexao:
+        conexao.execute("DELETE FROM licenca")
         conexao.execute("DELETE FROM fluxos_pdd")
         conexao.execute("DELETE FROM congelamentos")
         conexao.execute("DELETE FROM itens_fila")

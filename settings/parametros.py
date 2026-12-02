@@ -191,6 +191,23 @@ ADMIN_SENHA = os.getenv("ADMIN_SENHA", "admin")
 LAGOA_AUTH = _como_bool(_env("LAGOA_AUTH", "CONTROL_ROOM_AUTH", padrao="true"), True)
 CONTROL_ROOM_AUTH = LAGOA_AUTH
 
+# ----------------------------------------------------------------------
+# Licenciamento da Lagoa
+# ----------------------------------------------------------------------
+# URL da API central de licenças (ex.: https://licencas.capivara.app).
+# Vazio = modo local/offline: vale o cache local, com Free permitindo 1 máquina.
+LICENCA_URL = os.getenv("LICENCA_URL", "").strip().rstrip("/")
+
+# Chave de licença informada pelo cliente (planos pagos). O plano Free não exige.
+LICENCA_CHAVE = os.getenv("LICENCA_CHAVE", "").strip()
+
+# De quanto em quanto tempo a Lagoa revalida a licença com o servidor central.
+LICENCA_INTERVALO_HORAS = max(1, _como_int(os.getenv("LICENCA_INTERVALO_HORAS"), 24))
+
+# Quantos dias a Lagoa continua usando o último cache válido se o servidor
+# central ficar indisponível. Depois disso, volta ao Free até revalidar.
+LICENCA_GRACE_DIAS = max(0, _como_int(os.getenv("LICENCA_GRACE_DIAS"), 7))
+
 # Horas de validade de uma sessão de usuário
 SESSAO_HORAS = _como_int(os.getenv("SESSAO_HORAS"), 12)
 

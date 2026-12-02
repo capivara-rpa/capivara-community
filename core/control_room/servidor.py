@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlparse
 from loguru import logger
 
 from core.control_room import instalador as instalador_agente
-from core.control_room import servico
+from core.control_room import licenca, servico
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -122,6 +122,7 @@ _PREFIXOS_SENSIVEIS = (
     "/api/orq/empresas",
     "/api/orq/papeis",
     "/api/orq/permissoes",
+    "/api/orq/licenca",
 )
 
 
@@ -154,6 +155,8 @@ def _permissao_da_rota(metodo: str, rota: str) -> str | None:
         return "assets.gerir"
     if rota.startswith("/api/orq/filas"):
         return "filas.gerir"
+    if rota.startswith("/api/orq/licenca"):
+        return "sistema.configurar"
     if rota.startswith(("/api/orq/triggers", "/api/orq/congelamentos")):
         return "triggers.gerir"
     if rota.startswith("/api/orq/fluxos"):
@@ -303,6 +306,8 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 self._json(400, {"erro": str(erro)})
         elif rota == "/api/orq/eu":
             self._json(200, {"sessao": self._sessao_atual(), "auth": LAGOA_AUTH})
+        elif rota == "/api/orq/licenca":
+            self._json(200, {"licenca": licenca.status()})
         elif rota == "/api/orq/eventos":
             self._servir_eventos()
         elif rota == "/api/orq/usuarios":
@@ -600,8 +605,13 @@ class ManipuladorControlRoom(ManipuladorPainel):
     def _atender_post_orq(self, rota: str, corpo: dict) -> None:
         partes = rota.strip("/").split("/")  # api / orq / ...
 
+        # /api/orq/licenca  e  /api/orq/licenca/verificar
+        if partes == ["api", "orq", "licenca"]:
+            self._salvar_licenca(corpo)
+        elif partes == ["api", "orq", "licenca", "verificar"]:
+            self._json(200, {"licenca": licenca.verificar(force=True)})
         # /api/orq/jobs
-        if partes == ["api", "orq", "jobs"]:
+        elif partes == ["api", "orq", "jobs"]:
             self._criar_job(corpo)
         # /api/orq/jobs/<id>/<acao>
         elif len(partes) == 5 and partes[:3] == ["api", "orq", "jobs"]:
@@ -893,10 +903,38 @@ class ManipuladorControlRoom(ManipuladorPainel):
         empresa = servico.criar_empresa(nome, ativa=bool(corpo.get("ativa", True)))
         self._json(201, {"empresa": empresa})
 
+    def _salvar_licenca(self, corpo: dict) -> None:
+        if "chave" not in corpo:
+            self._json(400, {"erro": "Envie 'chave' (vazio remove a licença)."})
+            return
+        chave = str(corpo.get("chave") or "").strip()
+        if chave and not licenca.LICENCA_URL:
+            self._json(
+                400,
+                {
+                    "erro": (
+                        "Servidor de licenças não configurado. Defina LICENCA_URL "
+                        "para ativar uma licença paga."
+                    )
+                },
+            )
+            return
+        licenca.definir_chave(chave)
+        atual = licenca.verificar(force=True) if chave else licenca.status()
+        self._json(200, {"licenca": atual})
+
     def _criar_maquina(self, corpo: dict) -> None:
         nome = (corpo.get("nome") or "").strip()
         if not nome:
             self._json(400, {"erro": "Informe 'nome' da máquina."})
+            return
+        permitido, motivo = licenca.pode_cadastrar_maquina(nome)
+        if not permitido:
+            self._json(
+                403,
+                {"erro": motivo or "Limite de máquinas do plano atingido.",
+                 "licenca": licenca.status_licenca()},
+            )
             return
         try:
             maquina = servico.cadastrar_maquina(
@@ -1053,7 +1091,10 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if not maquina:
             self._json(400, {"erro": "Informe 'maquina'."})
             return
-        self._json(200, servico.reservar_item_e_job(nome_fila, maquina))
+        try:
+            self._json(200, servico.reservar_item_e_job(nome_fila, maquina))
+        except ValueError as erro:
+            self._json(403, {"erro": str(erro), "licenca": licenca.status()})
 
     def _acao_item(self, pedaco: str, acao: str, corpo: dict) -> None:
         if not pedaco.isdigit():
@@ -1304,16 +1345,19 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(404, {"erro": "Ação de job desconhecida."})
 
     def _acao_agente(self, nome: str, acao: str, corpo: dict) -> None:
-        if acao == "registrar":
-            maquina = servico.registrar_maquina(
-                nome, tags=corpo.get("tags"), ip=corpo.get("ip"), info=corpo.get("info")
-            )
-            self._json(200, {"maquina": maquina})
-        elif acao == "proximo":
-            job = servico.reservar_proximo_job(nome)
-            self._json(200, {"job": job})
-        else:
-            self._json(404, {"erro": "Ação de agente desconhecida."})
+        try:
+            if acao == "registrar":
+                maquina = servico.registrar_maquina(
+                    nome, tags=corpo.get("tags"), ip=corpo.get("ip"), info=corpo.get("info")
+                )
+                self._json(200, {"maquina": maquina})
+            elif acao == "proximo":
+                job = servico.reservar_proximo_job(nome)
+                self._json(200, {"job": job})
+            else:
+                self._json(404, {"erro": "Ação de agente desconhecida."})
+        except ValueError as erro:
+            self._json(403, {"erro": str(erro), "licenca": licenca.status()})
 
 
 def _iniciar_agendador() -> None:
@@ -1368,6 +1412,8 @@ def iniciar_lagoa(
     servico.garantir_processos_exemplo()
     servico.garantir_admin_padrao()
     servico.limpar_sessoes_expiradas()
+    licenca.status()
+    licenca.iniciar_verificador()
     _iniciar_agendador()
     if AUTO_ATUALIZAR:
         iniciar_atualizador()

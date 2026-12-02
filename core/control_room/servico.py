@@ -13,7 +13,7 @@ from typing import Any
 
 from loguru import logger
 
-from core.control_room import cofre, feriados as feriados_br, pdd, seguranca
+from core.control_room import cofre, feriados as feriados_br, licenca, pdd, seguranca
 from core.control_room.banco import (
     ITEM_ABANDONADO,
     ITEM_CONCLUIDO,
@@ -207,6 +207,9 @@ def registrar_maquina(
     info: str | None = None,
 ) -> dict[str, Any]:
     """Registra (ou atualiza) uma máquina e marca como online."""
+    permitido, motivo = licenca.pode_cadastrar_maquina(nome)
+    if not permitido:
+        raise ValueError(motivo or "Limite de máquinas do plano atingido.")
     momento = agora_iso()
     with conectar() as conexao:
         conexao.execute(
@@ -279,6 +282,9 @@ def cadastrar_maquina(
         raise ValueError("Informe o nome da máquina.")
     if obter_maquina_por_nome(nome) is not None:
         raise ValueError(f"A máquina '{nome}' já está cadastrada.")
+    permitido, motivo = licenca.pode_cadastrar_maquina(nome)
+    if not permitido:
+        raise ValueError(motivo or "Limite de máquinas do plano atingido.")
     with conectar() as conexao:
         conexao.execute(
             """
@@ -2604,6 +2610,7 @@ def montar_painel() -> dict[str, Any]:
     """Payload completo consumido pela Lagoa."""
     return {
         "resumo": resumo(),
+        "licenca": licenca.status(),
         "maquinas": listar_maquinas(),
         "processos": listar_processos(),
         "jobs": listar_jobs(limite=100),

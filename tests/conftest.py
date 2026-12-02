@@ -16,6 +16,8 @@ os.environ["VAULT_ARQUIVO_CHAVE"] = os.path.join(_DIRETORIO_TMP, "vault.key")
 os.environ["PASTA_ROBOS"] = os.path.join(_DIRETORIO_TMP, "robos")
 os.environ["HEADLESS"] = "true"
 os.environ.setdefault("LAGOA_AUTH", "false")
+os.environ["LICENCA_URL"] = ""
+os.environ["LICENCA_CHAVE"] = ""
 
 import pytest  # noqa: E402
 
@@ -24,10 +26,14 @@ import pytest  # noqa: E402
 def bancos_limpos():
     """Inicializa e limpa os bancos do monitor e da Lagoa a cada teste."""
     from core.control_room import banco as banco_orq
+    from core.control_room import licenca
     from core.monitor import banco as banco_mon
 
     banco_orq.iniciar_banco()
     banco_mon.iniciar_banco()
     banco_orq.apagar_tudo()
     banco_mon.apagar_tudo()
+    # Por padrão os testes rodam com máquinas ilimitadas; testes de licença
+    # chamam ``licenca.definir_chave("")`` para voltar ao Free.
+    licenca.aplicar_resposta({"plano": "premium", "tenant": "testes"})
     yield

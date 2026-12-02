@@ -438,6 +438,14 @@ class Agente:
                         "(--token ou LAGOA_TOKEN no .env)."
                     )
                     raise
+                if erro.response is not None and erro.response.status_code == 403:
+                    detalhe = ""
+                    try:
+                        detalhe = str(erro.response.json().get("erro") or "")
+                    except ValueError:
+                        detalhe = erro.response.text or ""
+                    logger.error(f"Lagoa recusou o agente (403). {detalhe}".strip())
+                    raise
                 logger.warning(f"Falha ao registrar ({erro}). Tentando de novo...")
             except requests.RequestException as erro:
                 logger.warning(f"Lagoa indisponível ({erro}). Tentando de novo...")
