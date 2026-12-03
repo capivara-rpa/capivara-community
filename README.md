@@ -320,6 +320,8 @@ robô. Tudo em português, com log automático e sem dependência nova:
 | `dados` | `core/rpa/dados.py` | + renomear, deduplicar, preencher, ordenar, pivotar, melt, Markdown e percentual |
 | `api` | `core/rpa/api.py` | + PATCH/HEAD, upload multipart e download para arquivo |
 | `sap` | `core/rpa/sap.py` | SAP Document AI: token OAuth, capacidades, clientes, upload e extração de documentos |
+| `sap_s4` | `core/rpa/sap_s4.py` | SAP S/4HANA (API_BUSINESS_PARTNER): fornecedores e clientes com endereço, CNPJ/CPF, banco, papéis, bloqueio e extensão para empresa/compras (CSRF automático) |
+| `sap_gui` | `core/rpa/sap_gui.py` | SAP GUI Scripting (Windows): login, transações, campos, teclas, barra de status, pop-ups, ALV Grid e print da tela |
 | `oracle` | `core/rpa/oracle.py` | Oracle Fusion Cloud ERP: fornecedor, endereço, site, atribuição à BU, contato e conta bancária (REST) |
 | `totvs` | `core/rpa/totvs.py` | TOTVS Protheus/RM: fornecedor, endereço, conta bancária e contato pela API padrão `customerVendor` |
 | `pushinpay` | `core/rpa/pushinpay.py` | PushinPay (PIX): cobrança com QR Code, consulta respeitando o limite de 1/min, aguardar pagamento, estorno, saque, saldo, assinaturas, boletos e webhooks |

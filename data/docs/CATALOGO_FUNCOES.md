@@ -213,6 +213,67 @@ Variáveis de ambiente: `SAP_DOCAI_API_URL`, `SAP_DOCAI_TOKEN_URL`,
 
 ---
 
+## 🧱 SAP S/4HANA — Business Partner — `from core.rpa import sap_s4`
+
+Fornecedores e clientes pelo serviço OData oficial `API_BUSINESS_PARTNER`
+(`/sap/opu/odata/sap/API_BUSINESS_PARTNER`). Basic (usuário de comunicação) ou
+Bearer; o token **CSRF** é buscado sozinho nas gravações e o mandante vai em
+`sap-client`.
+
+| Função | O que faz |
+|---|---|
+| `ClienteS4(url, usuario, senha \| token, mandante)` | Cria o cliente |
+| `criar_fornecedor(nome, cnpj, endereco={...}, banco={...}, agrupamento, empresa, org_compras)` | BP + papéis `FLVN00/FLVN01` + CNPJ/CPF (`BR1`/`BR2`) + endereço (e-mail/telefone) + banco + extensão para empresa e compras, **numa chamada só** (tudo ou nada) |
+| `criar_cliente(nome, cnpj \| cpf, ...)` | BP com papéis `FLCU00/FLCU01` |
+| `buscar_parceiros(nome, cnpj, cpf, fornecedor=True)` / `obter_parceiro(bp, expandir)` | Consultas (`$filter`, `$expand`) |
+| `editar_parceiro(bp, nome_busca=..., bloqueado=...)` / `adicionar_papel(bp, papel)` | Dados gerais e papéis |
+| `bloquear_fornecedor(fornecedor, lancamentos, compras)` | Bloqueio de lançamentos/compras |
+| `estender_fornecedor_empresa(...)` / `estender_fornecedor_compras(...)` | `A_SupplierCompany` / `A_SupplierPurchasingOrg` |
+| `listar_enderecos` / `adicionar_endereco` / `editar_endereco` | Endereços |
+| `listar_contas_bancarias` / `adicionar_conta_bancaria` / `editar_conta_bancaria` / `remover_conta_bancaria` | Bancos (id `0001`, `0002`… automático) |
+| `adicionar_imposto(bp, 'BR1', cnpj)` / `adicionar_email(...)` | Números fiscais e e-mail |
+| `listar(entidade, filtro)` / `requisitar(metodo, caminho, dados)` | Qualquer entidade do serviço |
+
+No Brasil, `banco` é a **chave do banco** do S/4 (banco + agência, ex.: `34101234`).
+Agrupamento, papéis obrigatórios, empresa e conta de conciliação dependem da
+configuração de cada S/4 — valide em homologação (o sandbox público da SAP não
+aceita criação). Variáveis: `SAP_S4_URL`, `SAP_S4_USUARIO`, `SAP_S4_SENHA`,
+`SAP_S4_TOKEN`, `SAP_S4_MANDANTE`.
+
+## 🖥️ SAP GUI Scripting — `from core.rpa import SapGui` (Windows)
+
+Automação da tela do SAP GUI (precisa do SAP GUI com *scripting* habilitado e
+`pip install "capivara-rpa[sapgui]"`). IDs dos campos: use o gravador de scripts do SAP GUI.
+
+| Função | O que faz |
+|---|---|
+| `conectar(conexao=None, nova_sessao=False)` | Usa a conexão aberta ou abre pelo nome no SAP Logon |
+| `login(mandante, usuario, senha, idioma)` / `logoff()` | Logon (trata o aviso de logon múltiplo) |
+| `abrir_transacao("XK03")` / `transacao_atual()` | Transações (`/n` automático) |
+| `preencher(id, valor)` / `preencher_varios({id: valor})` / `ler(id)` | Campos |
+| `clicar(id)` / `marcar(id)` / `selecionar(id)` / `selecionar_combo(id, chave)` / `focar(id)` / `menu(id)` | Botões, checkbox, abas, rádio, combos e menus |
+| `enter()` / `executar()` (F8) / `salvar()` (Ctrl+S) / `voltar()` (F3) / `tecla('shift+f4')` | Teclas |
+| `ler_status()` / `verificar_status()` | Barra de status (sucesso/aviso/erro) — erro vira `ErroRPA` |
+| `janela_aberta()` / `texto_popup()` / `fechar_popups()` | Pop-ups |
+| `ler_grid(id)` / `ler_tabela(id)` / `selecionar_linha_grid` / `duplo_clique_grid` | ALV Grid e Table Control (rola para carregar tudo) |
+| `capturar_tela(destino)` / `titulo()` / `maximizar()` / `fechar_sessao()` | Tela e sessão |
+
+```python
+from core.rpa import SapGui
+
+sap = SapGui().conectar("PRD - Produção")
+sap.login("100", "USUARIO", "SENHA")
+sap.abrir_transacao("ME2N")
+sap.preencher("wnd[0]/usr/ctxtEN_LIFNR-LOW", "100123")
+sap.executar()
+pedidos = sap.ler_grid("wnd[0]/usr/cntlGRID1/shellcont/shell")
+```
+
+Variáveis: `SAP_GUI_CONEXAO`, `SAP_GUI_MANDANTE`, `SAP_GUI_USUARIO`,
+`SAP_GUI_SENHA`, `SAP_GUI_IDIOMA`.
+
+---
+
 ## 🏛️ Oracle Fusion Cloud ERP — `from core.rpa import oracle`
 
 Cadastro de **fornecedores** pela REST API do Oracle Fusion (`fscmRestApi`):

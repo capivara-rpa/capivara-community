@@ -102,6 +102,20 @@ SAP_DOCAI_TIPO_DOCUMENTO = os.getenv("SAP_DOCAI_TIPO_DOCUMENTO", "invoice")
 SAP_DOCAI_SERVICE_KEY = os.getenv("SAP_DOCAI_SERVICE_KEY", "")
 
 # ----------------------------------------------------------------------
+# SAP S/4HANA (API_BUSINESS_PARTNER) e SAP GUI Scripting
+# ----------------------------------------------------------------------
+SAP_S4_URL = os.getenv("SAP_S4_URL", "")
+SAP_S4_USUARIO = os.getenv("SAP_S4_USUARIO", "")
+SAP_S4_SENHA = os.getenv("SAP_S4_SENHA", "")
+SAP_S4_TOKEN = os.getenv("SAP_S4_TOKEN", "")
+SAP_S4_MANDANTE = os.getenv("SAP_S4_MANDANTE", "")
+SAP_GUI_CONEXAO = os.getenv("SAP_GUI_CONEXAO", "")
+SAP_GUI_MANDANTE = os.getenv("SAP_GUI_MANDANTE", "")
+SAP_GUI_USUARIO = os.getenv("SAP_GUI_USUARIO", "")
+SAP_GUI_SENHA = os.getenv("SAP_GUI_SENHA", "")
+SAP_GUI_IDIOMA = os.getenv("SAP_GUI_IDIOMA", "PT")
+
+# ----------------------------------------------------------------------
 # Oracle Fusion Cloud ERP (REST fscmRestApi)
 # ----------------------------------------------------------------------
 ORACLE_URL = os.getenv("ORACLE_URL", "")

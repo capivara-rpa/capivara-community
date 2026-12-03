@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "capivara-rpa"
-version = "2.0.0"
+version = "2.1.0"
 description = "Capivara — biblioteca e plataforma de RPA em Python, 100% em português"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,6 +30,7 @@ dados = ["pandas>=2.1.0", "openpyxl>=3.1.0"]
 cofre = ["cryptography>=42.0.0"]
 pacotes = ["pyzipper>=0.3.6"]
 interacao = ["pyperclip>=1.8.2"]
+sapgui = ["pywin32>=306; sys_platform == 'win32'"]
 lagoa = ["cryptography>=42.0.0", "pyzipper>=0.3.6"]
 # Legado (mantido para quem já instalou com este extra)
 control-room = ["cryptography>=42.0.0", "pyzipper>=0.3.6"]

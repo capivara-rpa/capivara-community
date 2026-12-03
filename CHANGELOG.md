@@ -91,3 +91,15 @@ releases estáveis ficam no repositório oficial.
 - Commits oficiais: [`9b86c56`](https://github.com/capivara-rpa/capivara/commit/9b86c56),
   [`a369221`](https://github.com/capivara-rpa/capivara/commit/a369221) e
   [`8615ab7`](https://github.com/capivara-rpa/capivara/commit/8615ab7) (`main`).
+
+## 2026-12-03 — Release 2.1.0: SAP S/4HANA e SAP GUI
+
+- **SAP S/4HANA — Business Partner** (`core/rpa/sap_s4.py`): fornecedores e clientes
+  pela API oficial `API_BUSINESS_PARTNER`, com endereço (e-mail e telefone), CNPJ/CPF,
+  conta bancária, papéis, bloqueio e extensão para empresa e compras. O token CSRF é
+  tratado sozinho.
+- **SAP GUI Scripting** (`core/rpa/sap_gui.py`, Windows): login, transações, campos,
+  teclas, barra de status, pop-ups, ALV Grid, Table Control e print da tela. Extra
+  opcional `pip install "capivara-rpa[sapgui]"`.
+- Commits oficiais: [`3f91f7b`](https://github.com/capivara-rpa/capivara/commit/3f91f7b) e
+  [`2f93a64`](https://github.com/capivara-rpa/capivara/commit/2f93a64) (`main`).
