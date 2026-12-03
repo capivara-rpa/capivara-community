@@ -842,6 +842,8 @@ function trocarAba(aba) {
     document.querySelectorAll(".aba").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba));
     document.querySelectorAll(".painel-aba").forEach((p) => p.classList.toggle("oculto", p.id !== `aba-${aba}`));
     el.filtros.classList.toggle("oculto", aba !== "jobs");
+    // o cabeçalho do card só tem os filtros de jobs: fora dessa aba ficaria uma faixa vazia
+    el.filtros.closest(".card-cabecalho")?.classList.toggle("oculto", aba !== "jobs");
     if (el.painelDesempenho) el.painelDesempenho.classList.toggle("oculto", aba !== "jobs");
     if (aba === "agendamentos") aplicarVisaoAgenda();
     document.querySelectorAll(".sidebar-nav .nav-item[data-secao]").forEach((i) =>
@@ -1047,6 +1049,7 @@ function renderTriggers() {
 }
 
 async function removerTrigger(id) {
+    if (!confirm("Remover este agendamento? Os disparos automáticos dele param.")) return;
     try {
         await enviarJSON(`/api/orq/triggers/${id}/remover`, {});
         carregar();

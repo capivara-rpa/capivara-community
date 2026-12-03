@@ -440,7 +440,7 @@ h1, h2, h3, h4, h5, h6 {
 /* Resumo */
 .resumo {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
     gap: 16px;
 }
 
@@ -659,8 +659,16 @@ h1, h2, h3, h4, h5, h6 {
     font-size: 13px;
 }
 
-.tabela thead th {
+/* O degradê fica na linha inteira: aplicado em cada <th> ele "listrava" o cabeçalho */
+.tabela thead tr {
     background: linear-gradient(135deg, #1FA463, #178A52);
+}
+[data-theme="dark"] .tabela thead tr {
+    background: linear-gradient(135deg, #168A52, #0E6B3F);
+}
+
+.tabela thead th {
+    background: transparent;
     color: var(--table-header-text);
     text-align: left;
     padding: 11px 16px;
@@ -673,9 +681,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 .tabela thead th:last-child { text-align: right; }
 
-[data-theme="dark"] .tabela thead th {
-    background: linear-gradient(135deg, #168A52, #0E6B3F);
-}
+
 
 .tabela tbody tr {
     border-bottom: 1px solid var(--card-border);
@@ -2097,4 +2103,22 @@ button.nav-link {
     .pd-no { width: 170px; }
     .pd-no.tipo-decisao { width: 150px; }
     .pd-passo .pd-nome { flex-basis: 100%; }
+}
+
+/* Seletor de arquivo no mesmo estilo dos botões secundários */
+input[type="file"]::file-selector-button {
+    background: transparent;
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 12px;
+    margin-right: 10px;
+    padding: 5px 10px;
+    transition: all 0.15s ease;
+}
+input[type="file"]::file-selector-button:hover {
+    border-color: rgba(31, 164, 99, 0.5);
+    color: var(--primary);
 }

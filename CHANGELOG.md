@@ -36,3 +36,13 @@ releases estáveis ficam no repositório oficial.
 - Novo workflow de CI `qualidade` (ruff + pytest em Python 3.11 e 3.12).
 - Commit oficial: [`bfc7e86`](https://github.com/capivara-rpa/capivara/commit/bfc7e86)
   (`main`; `next` em `ed538e3`).
+
+## 2026-12-03 — Visual da Lagoa lapidado
+
+- Corrige as tabelas de agendamentos e congelamentos que apareciam em todas as
+  abas da Lagoa (um `</div>` sobrando no HTML).
+- Cards de resumo numa linha só, cabeçalho de tabela sem listras, sem faixa
+  vazia no topo do card, seletor de arquivo estilizado e confirmação ao
+  remover agendamento.
+- Commit oficial: [`6f7e297`](https://github.com/capivara-rpa/capivara/commit/6f7e297)
+  (`main`; `next` em `7bdfc52`).
