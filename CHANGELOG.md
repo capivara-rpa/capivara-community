@@ -34,8 +34,8 @@ releases estáveis ficam no repositório oficial.
 - Rotas POST sem permissão mapeada passam a ser negadas por padrão; a
   prioridade de item da fila exige `filas.itens_gerir` ou `filas.gerir`.
 - Novo workflow de CI `qualidade` (ruff + pytest em Python 3.11 e 3.12).
-- Commit oficial: [`bfc7e86`](https://github.com/capivara-rpa/capivara/commit/bfc7e86)
-  (`main`; `next` em `ed538e3`).
+- Commit oficial: [`77c94be`](https://github.com/capivara-rpa/capivara/commit/77c94be)
+  (`main`; `next` em `3352020`).
 
 ## 2026-12-03 — Visual da Lagoa lapidado
 
@@ -44,5 +44,5 @@ releases estáveis ficam no repositório oficial.
 - Cards de resumo numa linha só, cabeçalho de tabela sem listras, sem faixa
   vazia no topo do card, seletor de arquivo estilizado e confirmação ao
   remover agendamento.
-- Commit oficial: [`6f7e297`](https://github.com/capivara-rpa/capivara/commit/6f7e297)
-  (`main`; `next` em `7bdfc52`).
+- Commit oficial: [`4734c54`](https://github.com/capivara-rpa/capivara/commit/4734c54)
+  (`main`; `next` em `cdc9739`).
