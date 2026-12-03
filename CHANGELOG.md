@@ -70,3 +70,24 @@ releases estáveis ficam no repositório oficial.
 - Os botões da tela de Usuários ficam alinhados à direita.
 - Commit oficial: [`9cb9761`](https://github.com/capivara-rpa/capivara/commit/9cb9761)
   (`main`; `next` em `5ca06e3`).
+
+## 2026-12-03 — Release 2.0.0: integrações de ERP, PIX e +200 comandos
+
+- **Oracle Fusion Cloud ERP** (`core/rpa/oracle.py`): fornecedor, endereço, site,
+  atribuição à BU, contato e conta bancária pela REST API.
+- **TOTVS Protheus/RM** (`core/rpa/totvs.py`): fornecedores pela API padrão
+  `customerVendor` — endereço, conta bancária e contatos (Basic ou OAuth2).
+- **PushinPay** (`core/rpa/pushinpay.py`): cobrança PIX com QR Code, consulta
+  respeitando o limite de 1 por minuto, aguardar pagamento, estorno, saque, saldo,
+  assinaturas, boletos e leitura de webhook.
+- Módulos novos **`datas`**, **`numeros`** e **`variaveis`**: dias úteis com
+  feriados nacionais, competência, valor por extenso, rateio sem perder centavos,
+  caminhos em JSON, lotes, agrupar e ordenar registros.
+- **Navegador** +46 comandos (rolar para topo/fim, rolagem infinita, janela e
+  zoom, duplo clique, formulários, PDF da página), **texto** +23 (extrair
+  CPF/CNPJ/valores, campos posicionais, máscaras) e **validacao** +17 (PIS, placa,
+  RENAVAM, cartão, chave NF-e, boleto, chave Pix).
+- Correção: a segunda **e** a terça de Carnaval contam como feriado.
+- Commits oficiais: [`9b86c56`](https://github.com/capivara-rpa/capivara/commit/9b86c56),
+  [`a369221`](https://github.com/capivara-rpa/capivara/commit/a369221) e
+  [`8615ab7`](https://github.com/capivara-rpa/capivara/commit/8615ab7) (`main`).

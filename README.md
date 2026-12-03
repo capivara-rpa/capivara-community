@@ -307,8 +307,11 @@ robô. Tudo em português, com log automático e sem dependência nova:
 
 | Módulo | Arquivo | O que resolve |
 |---|---|---|
-| `texto` | `core/rpa/texto.py` | limpar, normalizar, slug, extrair e-mails/URLs/números, regex, similaridade |
-| `validacao` | `core/rpa/validacao.py` | CPF/CNPJ (validar, formatar, gerar), CEP, telefone, e-mail, datas úteis e moeda BR |
+| `texto` | `core/rpa/texto.py` | limpar, normalizar, slug, extrair e-mails/URLs/números/CPF/CNPJ/CEP/datas/valores, trechos entre marcadores, snake/camel case, campos posicionais e máscaras |
+| `validacao` | `core/rpa/validacao.py` | CPF/CNPJ (validar, formatar, gerar), CEP, telefone, e-mail, datas úteis, moeda BR, PIS, placa, RENAVAM, chave NF-e, boleto, cartão e Pix |
+| `datas` | `core/rpa/datas.py` | somar/comparar datas, competência, por extenso, feriados nacionais, dias úteis (5º dia útil…) e cronômetro |
+| `numeros` | `core/rpa/numeros.py` | ler `R$ 1.234,56`, formatar, percentuais, arredondamento, rateio sem perder centavos, juros e valor por extenso |
+| `variaveis` | `core/rpa/variaveis.py` | valores padrão, conversões seguras, caminhos `a.b[0].c`, mesclar/achatar dicts, lotes, agrupar e ordenar registros |
 | `banco` | `core/rpa/banco.py` | SQLite: conectar, consultar, inserir/atualizar/apagar, DataFrame, importar/exportar CSV |
 | `seguranca` | `core/rpa/seguranca.py` | senha/token, SHA-256, Base64, Fernet (criptografia), máscara e comparação segura |
 | `sistema` | `core/rpa/sistema.py` | executar comandos, abrir pastas/arquivos, esperar arquivo, variáveis de ambiente e notificação desktop |
@@ -317,8 +320,11 @@ robô. Tudo em português, com log automático e sem dependência nova:
 | `dados` | `core/rpa/dados.py` | + renomear, deduplicar, preencher, ordenar, pivotar, melt, Markdown e percentual |
 | `api` | `core/rpa/api.py` | + PATCH/HEAD, upload multipart e download para arquivo |
 | `sap` | `core/rpa/sap.py` | SAP Document AI: token OAuth, capacidades, clientes, upload e extração de documentos |
+| `oracle` | `core/rpa/oracle.py` | Oracle Fusion Cloud ERP: fornecedor, endereço, site, atribuição à BU, contato e conta bancária (REST) |
+| `totvs` | `core/rpa/totvs.py` | TOTVS Protheus/RM: fornecedor, endereço, conta bancária e contato pela API padrão `customerVendor` |
+| `pushinpay` | `core/rpa/pushinpay.py` | PushinPay (PIX): cobrança com QR Code, consulta respeitando o limite de 1/min, aguardar pagamento, estorno, saque, saldo, assinaturas, boletos e webhooks |
 | `email` | `core/rpa/email.py` | + HTML, CC/BCC, Reply-To e teste de SMTP |
-| `Navegador` | `core/rpa/browser.py` | + texto/HTML da página, tabelas, cookies, abas, alertas, JS e captura de elemento |
+| `Navegador` | `core/rpa/browser.py` | + rolagens (topo, fim, pixels, até texto, rolagem infinita), janela e zoom, duplo clique/hover, formulários, PDF da página, localStorage, tabelas, cookies, abas e alertas |
 | `tracktab` | `core/rpa/tracktab.py` | + buscar/obter seletor (exports da Capivara Captura), listar, CSV, resumo e combinar |
 
 ```python

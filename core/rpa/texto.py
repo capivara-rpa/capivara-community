@@ -142,6 +142,195 @@ def truncar_texto(texto: str, limite: int = 80, sufixo: str = "...") -> str:
     return texto[: max(0, limite - len(sufixo))].rstrip() + sufixo
 
 
+# ----------------------------------------------------------------------
+# Extração de dados brasileiros e conversões de formato
+# ----------------------------------------------------------------------
+_CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
+_CNPJ = re.compile(r"(?<!\d)\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?!\d)")
+_CEP = re.compile(r"(?<!\d)\d{5}-?\d{3}(?!\d)")
+_TELEFONE = re.compile(r"(?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}(?!\d)")
+_DATA = re.compile(r"(?<!\d)(\d{2}[/.-]\d{2}[/.-]\d{4}|\d{4}-\d{2}-\d{2})(?!\d)")
+_MOEDA = re.compile(r"R\$\s?-?\d{1,3}(?:\.\d{3})*(?:,\d{2})?|R\$\s?-?\d+(?:,\d{2})?")
+_TAGS = re.compile(r"<[^>]+>")
+_PALAVRAS = re.compile(r"[A-Za-zÀ-ÿ0-9]+")
+
+
+def _so_digitos(valor: str) -> str:
+    return re.sub(r"\D", "", valor)
+
+
+def extrair_cpfs(texto: str, apenas_digitos: bool = True) -> list[str]:
+    """CPFs encontrados no texto (com ou sem pontuação). Não valida dígitos."""
+    achados = [m.group(0) for m in _CPF.finditer(str(texto)) if len(_so_digitos(m.group(0))) == 11]
+    return [_so_digitos(a) for a in achados] if apenas_digitos else achados
+
+
+def extrair_cnpjs(texto: str, apenas_digitos: bool = True) -> list[str]:
+    """CNPJs encontrados no texto (com ou sem pontuação). Não valida dígitos."""
+    achados = [m.group(0) for m in _CNPJ.finditer(str(texto))]
+    return [_so_digitos(a) for a in achados] if apenas_digitos else achados
+
+
+def extrair_ceps(texto: str) -> list[str]:
+    """CEPs (8 dígitos) encontrados no texto, sem hífen."""
+    return [_so_digitos(m.group(0)) for m in _CEP.finditer(str(texto))]
+
+
+def extrair_telefones(texto: str) -> list[str]:
+    """Telefones brasileiros com DDD (só dígitos, sem o 55)."""
+    resultado = []
+    for achado in _TELEFONE.findall(str(texto)):
+        digitos = _so_digitos(achado)
+        if len(digitos) in (12, 13) and digitos.startswith("55"):
+            digitos = digitos[2:]
+        if len(digitos) in (10, 11):
+            resultado.append(digitos)
+    return resultado
+
+
+def extrair_datas(texto: str) -> list[str]:
+    """Datas ``dd/mm/aaaa``, ``dd-mm-aaaa``, ``dd.mm.aaaa`` ou ``aaaa-mm-dd`` do texto."""
+    return _DATA.findall(str(texto))
+
+
+def extrair_valores_monetarios(texto: str) -> list[float]:
+    """``'Total R$ 1.234,56 e frete R$ 10,00'`` → ``[1234.56, 10.0]``."""
+    valores = []
+    for achado in _MOEDA.findall(str(texto)):
+        numero = achado.replace("R$", "").strip().replace(".", "").replace(",", ".")
+        try:
+            valores.append(float(numero))
+        except ValueError:
+            continue
+    return valores
+
+
+def extrair_entre(texto: str, inicio: str, fim: str, todos: bool = False) -> str | list[str] | None:
+    """Trecho entre dois marcadores: ``extrair_entre('Pedido: 123;', 'Pedido:', ';')`` → ``'123'``."""
+    padrao = re.compile(re.escape(inicio) + r"(.*?)" + re.escape(fim), re.DOTALL)
+    achados = [a.strip() for a in padrao.findall(str(texto))]
+    if todos:
+        return achados
+    return achados[0] if achados else None
+
+
+def extrair_apos(texto: str, marcador: str, ate_fim_da_linha: bool = True) -> str | None:
+    """Texto depois de um rótulo: ``extrair_apos('CNPJ: 12.345...\nNome', 'CNPJ:')``."""
+    texto = str(texto)
+    posicao = texto.find(marcador)
+    if posicao < 0:
+        return None
+    resto = texto[posicao + len(marcador) :]
+    if ate_fim_da_linha:
+        resto = resto.splitlines()[0] if resto.splitlines() else ""
+    return resto.strip()
+
+
+def remover_html(texto: str) -> str:
+    """Tira as tags HTML e decodifica entidades (``&amp;`` → ``&``)."""
+    import html
+
+    return normalizar_espacos(html.unescape(_TAGS.sub(" ", str(texto))))
+
+
+def remover_caracteres_especiais(texto: str, manter: str = " ") -> str:
+    """Deixa só letras, números e os caracteres de ``manter`` (acentos preservados)."""
+    permitidos = set(manter)
+    return "".join(c for c in str(texto) if c.isalnum() or c in permitidos)
+
+
+def apenas_letras(texto: str, manter_espacos: bool = True) -> str:
+    return "".join(c for c in str(texto) if c.isalpha() or (manter_espacos and c == " "))
+
+
+def preencher_esquerda(texto: str | int, tamanho: int, caractere: str = "0") -> str:
+    """``preencher_esquerda(42, 6)`` → ``'000042'``."""
+    return str(texto).rjust(tamanho, caractere)
+
+
+def preencher_direita(texto: str | int, tamanho: int, caractere: str = " ") -> str:
+    """Completa à direita (layouts de arquivo posicional, ex.: CNAB)."""
+    return str(texto).ljust(tamanho, caractere)
+
+
+def campo_posicional(texto: str | int, tamanho: int, numerico: bool = False) -> str:
+    """Campo de tamanho fixo: números com zeros à esquerda, texto com espaços à direita (corta o excesso)."""
+    if numerico:
+        return re.sub(r"\D", "", str(texto)).rjust(tamanho, "0")[-tamanho:]
+    return remover_acentos(str(texto)).upper().ljust(tamanho)[:tamanho]
+
+
+def para_snake_case(texto: str) -> str:
+    """``'Valor Total do Pedido'`` → ``'valor_total_do_pedido'``."""
+    partes = _PALAVRAS.findall(remover_acentos(re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(texto))))
+    return "_".join(p.lower() for p in partes)
+
+
+def para_camel_case(texto: str) -> str:
+    """``'valor total do pedido'`` → ``'valorTotalDoPedido'``."""
+    partes = para_snake_case(texto).split("_")
+    return partes[0] + "".join(p.capitalize() for p in partes[1:]) if partes and partes[0] else ""
+
+
+def para_titulo(texto: str) -> str:
+    """Título com conectores em minúsculo (``'RELATÓRIO DE VENDAS'`` → ``'Relatório de Vendas'``)."""
+    return capitalizar_nome(texto)
+
+
+def iniciais(texto: str, maximo: int = 2) -> str:
+    """``'Arthur de Faria Santos'`` → ``'AS'`` (ignora conectores)."""
+    palavras = [p for p in str(texto).split() if p.lower() not in _CONECTORES]
+    if not palavras:
+        return ""
+    escolhidas = palavras if len(palavras) <= maximo else [*palavras[: maximo - 1], palavras[-1]]
+    return "".join(p[0].upper() for p in escolhidas)
+
+
+def contar_ocorrencias(texto: str, trecho: str, ignorar_maiusculas: bool = True) -> int:
+    """Quantas vezes ``trecho`` aparece no texto."""
+    if not trecho:
+        return 0
+    base, procura = (str(texto).lower(), trecho.lower()) if ignorar_maiusculas else (str(texto), trecho)
+    return base.count(procura)
+
+
+def contem_algum(texto: str, termos: list[str], ignorar_acentos: bool = True) -> bool:
+    """Diz se o texto contém algum dos termos (sem diferenciar maiúsculas/acentos)."""
+    base = remover_acentos(str(texto)).lower() if ignorar_acentos else str(texto).lower()
+    for termo in termos:
+        alvo = remover_acentos(termo).lower() if ignorar_acentos else termo.lower()
+        if alvo in base:
+            return True
+    return False
+
+
+def quebrar_linhas(texto: str, largura: int = 80) -> list[str]:
+    """Quebra um texto longo em linhas de até ``largura`` caracteres (sem cortar palavras)."""
+    import textwrap
+
+    return textwrap.wrap(str(texto), largura)
+
+
+def mascarar_texto(texto: str, visiveis: int = 4, caractere: str = "*", no_inicio: bool = False) -> str:
+    """``mascarar_texto('12345678900')`` → ``'*******8900'`` (útil em logs)."""
+    texto = str(texto)
+    if len(texto) <= visiveis:
+        return caractere * len(texto)
+    if no_inicio:
+        return texto[:visiveis] + caractere * (len(texto) - visiveis)
+    return caractere * (len(texto) - visiveis) + texto[-visiveis:]
+
+
+def mascarar_documento(documento: str) -> str:
+    """CPF/CNPJ mascarado no padrão LGPD: ``'***.456.789-**'`` / ``'12.***.***/0001-**'``."""
+    digitos = _so_digitos(str(documento))
+    if len(digitos) == 11:
+        return f"***.{digitos[3:6]}.{digitos[6:9]}-**"
+    if len(digitos) == 14:
+        return f"{digitos[:2]}.***.***/{digitos[8:12]}-**"
+    return mascarar_texto(digitos)
+
+
 __all__ = [
     "limpar_texto",
     "remover_acentos",
@@ -157,4 +346,27 @@ __all__ = [
     "encontrar_padrao",
     "substituir_padrao",
     "truncar_texto",
+    "extrair_cpfs",
+    "extrair_cnpjs",
+    "extrair_ceps",
+    "extrair_telefones",
+    "extrair_datas",
+    "extrair_valores_monetarios",
+    "extrair_entre",
+    "extrair_apos",
+    "remover_html",
+    "remover_caracteres_especiais",
+    "apenas_letras",
+    "preencher_esquerda",
+    "preencher_direita",
+    "campo_posicional",
+    "para_snake_case",
+    "para_camel_case",
+    "para_titulo",
+    "iniciais",
+    "contar_ocorrencias",
+    "contem_algum",
+    "quebrar_linhas",
+    "mascarar_texto",
+    "mascarar_documento",
 ]

@@ -743,3 +743,362 @@ class Navegador:
 
         logger.warning(f"Download não finalizado em {tempo}s.")
         return arquivo
+    # ------------------------------------------------------------------
+    # Rolagem
+    # ------------------------------------------------------------------
+    def rolar_para_topo(self) -> None:
+        """Vai para o topo da página."""
+        self.driver.execute_script("window.scrollTo(0, 0)")
+        logger.info("Página rolada até o topo.")
+
+    def rolar_para_fim(self) -> None:
+        """Vai para o fim da página."""
+        self.driver.execute_script(
+            "window.scrollTo(0, Math.max(document.body.scrollHeight, document.documentElement.scrollHeight))"
+        )
+        logger.info("Página rolada até o fim.")
+
+    def rolar_para_baixo(self, pixels: int = 600) -> None:
+        """Desce ``pixels`` na página."""
+        self.driver.execute_script("window.scrollBy(0, arguments[0])", int(pixels))
+        logger.info(f"Página rolada {pixels}px para baixo.")
+
+    def rolar_para_cima(self, pixels: int = 600) -> None:
+        """Sobe ``pixels`` na página."""
+        self.driver.execute_script("window.scrollBy(0, arguments[0])", -int(pixels))
+        logger.info(f"Página rolada {pixels}px para cima.")
+
+    def rolar_horizontal(self, pixels: int = 400) -> None:
+        """Rola para a direita (positivo) ou esquerda (negativo)."""
+        self.driver.execute_script("window.scrollBy(arguments[0], 0)", int(pixels))
+        logger.info(f"Página rolada {pixels}px na horizontal.")
+
+    def rolar_elemento(self, seletor, pixels: int = 400, para: str = "baixo") -> None:
+        """Rola o conteúdo de um elemento com barra própria (tabelas, modais, listas)."""
+        elemento = self._localizar_ou_erro(seletor, "rolar elemento")
+        if para == "topo":
+            self.driver.execute_script("arguments[0].scrollTop = 0", elemento)
+        elif para == "fim":
+            self.driver.execute_script("arguments[0].scrollTop = arguments[0].scrollHeight", elemento)
+        else:
+            sentido = -1 if para == "cima" else 1
+            self.driver.execute_script("arguments[0].scrollTop += arguments[1]", elemento, int(pixels) * sentido)
+        logger.info(f"Elemento rolado ({para}): {seletor}")
+
+    def rolar_ate_texto(self, texto: str) -> bool:
+        """Rola até o primeiro elemento que contém ``texto``. Devolve se encontrou."""
+        literal = _literal_xpath(texto)
+        xpath = f"//*[contains(normalize-space(text()), {literal})]"
+        elemento = self._localizar(xpath, tempo_max=self.tempo_espera)
+        if elemento is None:
+            logger.warning(f"Texto não encontrado para rolar: {texto}")
+            return False
+        self.driver.execute_script("arguments[0].scrollIntoView({block:'center'})", elemento)
+        logger.info(f"Página rolada até o texto: {texto}")
+        return True
+
+    def obter_posicao_rolagem(self) -> dict[str, int]:
+        """Posição atual da rolagem e altura total: ``{'x', 'y', 'altura', 'altura_janela'}``."""
+        dados = self.driver.execute_script(
+            "return {x: window.scrollX, y: window.scrollY,"
+            " altura: Math.max(document.body.scrollHeight, document.documentElement.scrollHeight),"
+            " altura_janela: window.innerHeight}"
+        )
+        return {chave: int(valor or 0) for chave, valor in dict(dados or {}).items()}
+
+    def chegou_ao_fim_da_pagina(self, margem: int = 5) -> bool:
+        """Diz se a rolagem já está no fim da página."""
+        posicao = self.obter_posicao_rolagem()
+        return posicao["y"] + posicao["altura_janela"] >= posicao["altura"] - margem
+
+    def rolar_ate_carregar_tudo(self, maximo_rolagens: int = 30, pausa: float = 1.0) -> int:
+        """Rola até o fim repetidamente (rolagem infinita) até a página parar de crescer.
+
+        Devolve quantas rolagens fez.
+        """
+        altura_anterior = -1
+        for rolagem in range(1, maximo_rolagens + 1):
+            self.rolar_para_fim()
+            time.sleep(pausa)
+            altura = self.obter_posicao_rolagem()["altura"]
+            if altura == altura_anterior:
+                logger.success(f"Conteúdo todo carregado após {rolagem} rolagem(ns).")
+                return rolagem
+            altura_anterior = altura
+        logger.warning(f"Parou após {maximo_rolagens} rolagens (a página ainda crescia).")
+        return maximo_rolagens
+
+    # ------------------------------------------------------------------
+    # Navegação e janela
+    # ------------------------------------------------------------------
+    def atualizar_pagina(self, ignorar_cache: bool = False) -> None:
+        """Atualiza a página (F5). ``ignorar_cache=True`` força recarregar do servidor."""
+        if ignorar_cache:
+            self.driver.execute_script("location.reload(true)")
+            self._esperar_carregamento()
+            logger.info("Página atualizada (sem cache).")
+        else:
+            self.recarregar_pagina()
+
+    def avancar_pagina(self) -> None:
+        """Avança para a próxima página do histórico."""
+        self.driver.forward()
+        self._esperar_carregamento()
+        logger.info("Avançou para a próxima página.")
+
+    def abrir_url_em_nova_aba(self, url: str) -> None:
+        """Abre a URL numa aba nova e muda o foco para ela."""
+        self.driver.switch_to.new_window("tab")
+        self.abrir_url(url)
+
+    def quantidade_abas(self) -> int:
+        return len(self.driver.window_handles)
+
+    def maximizar_janela(self) -> None:
+        self.driver.maximize_window()
+        logger.info("Janela maximizada.")
+
+    def minimizar_janela(self) -> None:
+        self.driver.minimize_window()
+        logger.info("Janela minimizada.")
+
+    def tela_cheia(self) -> None:
+        self.driver.fullscreen_window()
+        logger.info("Janela em tela cheia.")
+
+    def redimensionar_janela(self, largura: int = 1366, altura: int = 768) -> None:
+        """Define o tamanho da janela (ex.: simular notebook ou celular)."""
+        self.driver.set_window_size(int(largura), int(altura))
+        logger.info(f"Janela redimensionada para {largura}x{altura}.")
+
+    def definir_zoom(self, percentual: int = 100) -> None:
+        """Zoom da página em % (ex.: 80 para caber mais conteúdo na captura)."""
+        self.driver.execute_script("document.body.style.zoom = arguments[0]", f"{int(percentual)}%")
+        logger.info(f"Zoom da página: {percentual}%")
+
+    # ------------------------------------------------------------------
+    # Mouse e cliques
+    # ------------------------------------------------------------------
+    def duplo_clique(self, seletor) -> None:
+        elemento = self._localizar_ou_erro(seletor, "duplo clique")
+        ActionChains(self.driver).double_click(elemento).perform()
+        logger.success(f"Duplo clique em: {seletor}")
+
+    def clique_direito(self, seletor) -> None:
+        elemento = self._localizar_ou_erro(seletor, "clique direito")
+        ActionChains(self.driver).context_click(elemento).perform()
+        logger.success(f"Clique direito em: {seletor}")
+
+    def passar_mouse(self, seletor) -> None:
+        """Posiciona o mouse sobre o elemento (abre menus de hover)."""
+        elemento = self._localizar_ou_erro(seletor, "passar o mouse")
+        ActionChains(self.driver).move_to_element(elemento).perform()
+        logger.info(f"Mouse sobre: {seletor}")
+
+    def clicar_via_js(self, seletor) -> None:
+        """Clica via JavaScript (quando há sobreposição que bloqueia o clique normal)."""
+        elemento = self._localizar_ou_erro(seletor, "clicar via JavaScript")
+        self.driver.execute_script("arguments[0].click()", elemento)
+        logger.success(f"Clique (JS) em: {seletor}")
+
+    def aguardar_clicavel(self, seletor, tempo_max: int | None = None):
+        """Aguarda o elemento ficar visível e habilitado. Devolve o elemento ou None."""
+        tempo = tempo_max if tempo_max is not None else self.tempo_timeout
+        try:
+            elemento = WebDriverWait(self.driver, tempo).until(
+                EC.element_to_be_clickable(self._converter_seletor(seletor))
+            )
+            logger.success(f"Elemento clicável: {seletor}")
+            return elemento
+        except Exception:  # noqa: BLE001
+            logger.warning(f"Elemento não ficou clicável em {tempo}s: {seletor}")
+            return None
+
+    def aguardar_e_clicar(self, seletor, tempo_max: int | None = None) -> None:
+        """Espera ficar clicável e clica (erro se não ficar)."""
+        elemento = self.aguardar_clicavel(seletor, tempo_max)
+        if elemento is None:
+            raise ErroRPA(f"Elemento não ficou clicável: {seletor}")
+        self.driver.execute_script("arguments[0].scrollIntoView({block:'center'})", elemento)
+        elemento.click()
+        logger.success(f"Clique realizado em: {seletor}")
+
+    def clicar_e_aguardar(self, seletor, seletor_esperado, tempo_max: int | None = None) -> bool:
+        """Clica e espera outro elemento aparecer (ex.: clicar em 'Buscar' e aguardar a tabela)."""
+        self.clicar_elemento(seletor)
+        return self.aguardar_elemento(seletor_esperado, tempo_max) is not None
+
+    def clicar_em_todos(self, seletor, pausa: float = 0.2) -> int:
+        """Clica em todos os elementos que batem com o seletor. Devolve quantos."""
+        self._checar_iniciado()
+        elementos = self.driver.find_elements(*self._converter_seletor(seletor))
+        for elemento in elementos:
+            self.driver.execute_script("arguments[0].scrollIntoView({block:'center'})", elemento)
+            elemento.click()
+            time.sleep(pausa)
+        logger.success(f"{len(elementos)} clique(s) em: {seletor}")
+        return len(elementos)
+
+    def destacar_elemento(self, seletor, cor: str = "#ff6b00", segundos: float = 1.0) -> None:
+        """Contorna o elemento por alguns segundos (bom para depurar e gravar vídeos)."""
+        elemento = self._localizar_ou_erro(seletor, "destacar elemento")
+        original = elemento.get_attribute("style") or ""
+        self.driver.execute_script(
+            "arguments[0].setAttribute('style', arguments[1])", elemento, f"{original}; outline: 3px solid {cor};"
+        )
+        time.sleep(segundos)
+        self.driver.execute_script("arguments[0].setAttribute('style', arguments[1])", elemento, original)
+
+    # ------------------------------------------------------------------
+    # Formulários e leitura
+    # ------------------------------------------------------------------
+    def preencher_formulario(self, campos: dict[str, Any], enviar: str | None = None) -> None:
+        """Preenche vários campos de uma vez: ``{seletor: valor}``.
+
+        ``bool`` marca/desmarca checkbox; o resto é digitado. ``enviar`` clica no
+        botão informado ao final.
+        """
+        for seletor, valor in campos.items():
+            if isinstance(valor, bool):
+                self.marcar_checkbox(seletor, valor)
+            else:
+                elemento = self._localizar_ou_erro(seletor, "preencher formulário")
+                if (elemento.tag_name or "").lower() == "select":
+                    self.selecionar_opcao(seletor, texto=str(valor))
+                else:
+                    self.escrever_texto(seletor, "" if valor is None else str(valor))
+        logger.success(f"Formulário preenchido ({len(campos)} campo(s)).")
+        if enviar:
+            self.clicar_elemento(enviar)
+
+    def digitar_e_confirmar(self, seletor, texto: str) -> None:
+        """Digita e pressiona Enter (buscas, filtros, campos de login)."""
+        self.escrever_texto(seletor, texto, enter=True)
+
+    def definir_valor_via_js(self, seletor, valor: str) -> None:
+        """Grava o valor direto no campo (campos com máscara que rejeitam digitação)."""
+        elemento = self._localizar_ou_erro(seletor, "definir valor via JavaScript")
+        self.driver.execute_script(
+            "arguments[0].value = arguments[1];"
+            "arguments[0].dispatchEvent(new Event('input', {bubbles: true}));"
+            "arguments[0].dispatchEvent(new Event('change', {bubbles: true}));",
+            elemento,
+            str(valor),
+        )
+        logger.success(f"Valor definido (JS) em: {seletor}")
+
+    def desmarcar_checkbox(self, seletor) -> None:
+        self.marcar_checkbox(seletor, marcar=False)
+
+    def checkbox_marcado(self, seletor) -> bool:
+        elemento = self._localizar_ou_erro(seletor, "ler checkbox")
+        return bool(elemento.is_selected())
+
+    def elemento_habilitado(self, seletor) -> bool:
+        elemento = self._localizar(seletor, tempo_max=1)
+        return bool(elemento is not None and elemento.is_enabled())
+
+    def obter_textos(self, seletor, ignorar_vazios: bool = True) -> list[str]:
+        """Texto de todos os elementos do seletor (ex.: itens de uma lista)."""
+        self._checar_iniciado()
+        textos = [e.text.strip() for e in self.driver.find_elements(*self._converter_seletor(seletor))]
+        textos = [t for t in textos if t] if ignorar_vazios else textos
+        logger.info(f"{len(textos)} texto(s) lido(s) de: {seletor}")
+        return textos
+
+    def obter_atributos(self, seletor, atributo: str) -> list[str]:
+        """Um atributo de todos os elementos (ex.: todos os ``href`` de uma lista)."""
+        self._checar_iniciado()
+        valores = [e.get_attribute(atributo) for e in self.driver.find_elements(*self._converter_seletor(seletor))]
+        return [v for v in valores if v is not None]
+
+    def obter_links(self, seletor: str = "a") -> list[dict[str, str]]:
+        """Links da página (ou dentro do seletor): ``[{'texto', 'url'}]``."""
+        self._checar_iniciado()
+        links = []
+        for elemento in self.driver.find_elements(*self._converter_seletor(seletor)):
+            url = elemento.get_attribute("href")
+            if url:
+                links.append({"texto": (elemento.text or "").strip(), "url": url})
+        logger.info(f"{len(links)} link(s) encontrado(s).")
+        return links
+
+    def obter_estilo(self, seletor, propriedade: str) -> str:
+        """Valor CSS calculado (ex.: ``'color'``, ``'display'``)."""
+        elemento = self._localizar_ou_erro(seletor, "ler estilo")
+        return elemento.value_of_css_property(propriedade)
+
+    def remover_elemento(self, seletor) -> bool:
+        """Remove o elemento da página (banners de cookies, pop-ups que atrapalham)."""
+        elemento = self._localizar(seletor, tempo_max=1)
+        if elemento is None:
+            return False
+        self.driver.execute_script("arguments[0].remove()", elemento)
+        logger.info(f"Elemento removido da página: {seletor}")
+        return True
+
+    # ------------------------------------------------------------------
+    # Página, armazenamento e arquivos
+    # ------------------------------------------------------------------
+    def salvar_pagina_pdf(self, nome: str = "pagina") -> Path:
+        """Salva a página atual em PDF (``data/output``), como "Imprimir → PDF"."""
+        import base64
+
+        self._checar_iniciado()
+        conteudo = self.driver.print_page()
+        caminho = PASTA_OUTPUT / f"{time.strftime('%Y%m%d_%H%M%S')}_{nome}.pdf"
+        caminho.write_bytes(base64.b64decode(conteudo))
+        logger.success(f"Página salva em PDF: {caminho}")
+        return caminho
+
+    def salvar_html(self, nome: str = "pagina") -> Path:
+        """Salva o HTML atual em ``data/output`` (útil para depurar seletores)."""
+        caminho = PASTA_OUTPUT / f"{time.strftime('%Y%m%d_%H%M%S')}_{nome}.html"
+        caminho.write_text(self.driver.page_source, encoding="utf-8")
+        logger.success(f"HTML salvo: {caminho}")
+        return caminho
+
+    def limpar_cookies(self) -> None:
+        self.driver.delete_all_cookies()
+        logger.info("Cookies apagados.")
+
+    def ler_local_storage(self, chave: str | None = None) -> Any:
+        """Lê uma chave do ``localStorage`` (ou tudo, se ``chave`` for None)."""
+        if chave is None:
+            return self.driver.execute_script("return Object.assign({}, window.localStorage)")
+        return self.driver.execute_script("return window.localStorage.getItem(arguments[0])", chave)
+
+    def gravar_local_storage(self, chave: str, valor: Any) -> None:
+        texto = valor if isinstance(valor, str) else json.dumps(valor, ensure_ascii=False)
+        self.driver.execute_script("window.localStorage.setItem(arguments[0], arguments[1])", chave, texto)
+        logger.info(f"localStorage['{chave}'] gravado.")
+
+    def limpar_local_storage(self) -> None:
+        self.driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
+        logger.info("localStorage e sessionStorage limpos.")
+
+    def aguardar_requisicoes(self, tempo_max: int | None = None) -> bool:
+        """Aguarda a página terminar de carregar e o jQuery (se houver) ficar ocioso."""
+        tempo = tempo_max if tempo_max is not None else self.tempo_timeout
+        try:
+            WebDriverWait(self.driver, tempo).until(
+                lambda d: d.execute_script(
+                    "return document.readyState === 'complete' &&"
+                    " (typeof jQuery === 'undefined' || jQuery.active === 0)"
+                )
+            )
+            return True
+        except Exception:  # noqa: BLE001
+            logger.warning(f"Requisições da página não terminaram em {tempo}s.")
+            return False
+
+
+def _literal_xpath(texto: str) -> str:
+    """Texto como literal XPath seguro (trata aspas simples e duplas)."""
+    texto = str(texto)
+    if "'" not in texto:
+        return f"'{texto}'"
+    if '"' not in texto:
+        return f'"{texto}"'
+    partes = texto.split("'")
+    return "concat(" + ", \"'\", ".join(f"'{p}'" for p in partes) + ")"

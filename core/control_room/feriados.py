@@ -5,7 +5,8 @@ Calcula os feriados **nacionais** de um ano sem dependências externas:
 - fixos: Confraternização (01/01), Tiradentes (21/04), Dia do Trabalho (01/05),
   Independência (07/09), Nossa Senhora Aparecida (12/10), Finados (02/11),
   Proclamação da República (15/11), Consciência Negra (20/11), Natal (25/12);
-- móveis (derivados da Páscoa): Carnaval (48 dias antes), Sexta-feira Santa
+- móveis (derivados da Páscoa): segunda e terça de Carnaval (48 e 47 dias antes,
+  como no calendário bancário), Sexta-feira Santa
   (2 dias antes) e Corpus Christi (60 dias depois).
 
 Uso::
@@ -61,7 +62,8 @@ def feriados(ano: int) -> set[date]:
         return _CACHE[ano]
     dias = {date(ano, mes, dia) for mes, dia in _FIXOS}
     pascoa = _pascoa(ano)
-    dias.add(pascoa - timedelta(days=48))  # terça de carnaval
+    dias.add(pascoa - timedelta(days=48))  # segunda de carnaval
+    dias.add(pascoa - timedelta(days=47))  # terça de carnaval
     dias.add(pascoa - timedelta(days=2))   # sexta-feira santa
     dias.add(pascoa + timedelta(days=60))  # corpus christi
     _CACHE[ano] = dias

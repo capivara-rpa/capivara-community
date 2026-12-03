@@ -22,11 +22,13 @@ def test_feriados_fixos():
 
 def test_feriados_moveis_2026():
     assert feriados._pascoa(2026) == date(2026, 4, 5)
-    assert feriados.e_feriado(date(2026, 2, 16))  # carnaval
+    assert feriados.e_feriado(date(2026, 2, 16))  # segunda de carnaval
+    assert feriados.e_feriado(date(2026, 2, 17))  # terça de carnaval
+    assert not feriados.e_feriado(date(2026, 2, 18))  # quarta de cinzas
     assert feriados.e_feriado(date(2026, 4, 3))   # sexta-feira santa
     assert feriados.e_feriado(date(2026, 6, 4))   # corpus christi
 
 
 def test_ano_comum_nao_e_feriado():
     assert not feriados.e_feriado(date(2026, 3, 10))
-    assert len(feriados.feriados(2026)) == 12
+    assert len(feriados.feriados(2026)) == 13

@@ -330,6 +330,254 @@ def converter_moeda_br(texto: str | float | int) -> float:
     return -numero if negativo else numero
 
 
+# ----------------------------------------------------------------------
+# Outros documentos e códigos brasileiros
+# ----------------------------------------------------------------------
+_UFS_IBGE = {
+    "11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "17": "TO",
+    "21": "MA", "22": "PI", "23": "CE", "24": "RN", "25": "PB", "26": "PE", "27": "AL",
+    "28": "SE", "29": "BA", "31": "MG", "32": "ES", "33": "RJ", "35": "SP", "41": "PR",
+    "42": "SC", "43": "RS", "50": "MS", "51": "MT", "52": "GO", "53": "DF",
+}  # fmt: skip
+_PLACA_ANTIGA = re.compile(r"^[A-Z]{3}\d{4}$")
+_PLACA_MERCOSUL = re.compile(r"^[A-Z]{3}\d[A-Z]\d{2}$")
+
+
+def _mod11(digitos: str, pesos: list[int]) -> int:
+    soma = sum(int(d) * p for d, p in zip(digitos, pesos, strict=False))
+    resto = soma % 11
+    return 0 if resto < 2 else 11 - resto
+
+
+def validar_pis(pis: str | int) -> bool:
+    """Valida PIS/PASEP/NIT (11 dígitos)."""
+    digitos = limpar_digitos(pis)
+    if len(digitos) != 11 or len(set(digitos)) == 1:
+        return False
+    return _mod11(digitos[:10], [3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) == int(digitos[10])
+
+
+def formatar_pis(pis: str | int) -> str:
+    """``12345678919`` → ``'123.45678.91-9'``."""
+    d = limpar_digitos(pis).zfill(11)
+    return f"{d[:3]}.{d[3:8]}.{d[8:10]}-{d[10]}"
+
+
+def validar_placa(placa: str) -> bool:
+    """Placa antiga (``ABC1234``) ou Mercosul (``ABC1D23``), com ou sem hífen."""
+    texto = re.sub(r"[\s-]", "", str(placa)).upper()
+    return bool(_PLACA_ANTIGA.match(texto) or _PLACA_MERCOSUL.match(texto))
+
+
+def formatar_placa(placa: str) -> str:
+    """``abc1234`` → ``'ABC-1234'``; Mercosul fica sem hífen (``'ABC1D23'``)."""
+    texto = re.sub(r"[\s-]", "", str(placa)).upper()
+    if _PLACA_ANTIGA.match(texto):
+        return f"{texto[:3]}-{texto[3:]}"
+    if _PLACA_MERCOSUL.match(texto):
+        return texto
+    raise ErroRPA(f"Placa inválida: {placa}")
+
+
+def placa_para_mercosul(placa: str) -> str:
+    """Converte a placa antiga para o padrão Mercosul (2º dígito vira letra: 0→A … 9→J)."""
+    texto = re.sub(r"[\s-]", "", str(placa)).upper()
+    if _PLACA_MERCOSUL.match(texto):
+        return texto
+    if not _PLACA_ANTIGA.match(texto):
+        raise ErroRPA(f"Placa inválida: {placa}")
+    return texto[:4] + "ABCDEFGHIJ"[int(texto[4])] + texto[5:]
+
+
+def validar_renavam(renavam: str | int) -> bool:
+    """Valida o RENAVAM (11 dígitos; os antigos de 9 recebem zeros à esquerda)."""
+    digitos = limpar_digitos(renavam).zfill(11)
+    if len(digitos) != 11 or len(set(digitos)) == 1:
+        return False
+    soma = sum(int(d) * p for d, p in zip(digitos[:10][::-1], [2, 3, 4, 5, 6, 7, 8, 9, 2, 3], strict=False))
+    digito = (soma * 10) % 11
+    return (0 if digito == 10 else digito) == int(digitos[10])
+
+
+def validar_cartao_credito(numero: str | int) -> bool:
+    """Valida o número do cartão pelo algoritmo de Luhn (13 a 19 dígitos)."""
+    digitos = limpar_digitos(numero)
+    if not 13 <= len(digitos) <= 19:
+        return False
+    total = 0
+    for indice, caractere in enumerate(reversed(digitos)):
+        valor = int(caractere)
+        if indice % 2:
+            valor *= 2
+            if valor > 9:
+                valor -= 9
+        total += valor
+    return total % 10 == 0
+
+
+def bandeira_cartao(numero: str | int) -> str | None:
+    """Bandeira provável pelo prefixo (``visa``, ``mastercard``, ``amex``, ``elo``, ``hipercard``, ``diners``)."""
+    d = limpar_digitos(numero)
+    prefixos = [
+        ("elo", r"^(4011(78|79)|43(1274|8935)|45(1416|7393|763(1|2))|50(4175|6699|67[0-7]\d|9\d{3})|627780|63(6297|6368)|65(0(0(3([1-3]|[5-9])|4\d|5[0-1])|4(0[5-9]|[1-3]\d|8[5-9]|9\d)|5([0-2]\d|3[0-8]|4[1-9]|[5-8]\d|9[0-8])|7(0\d|1[0-8]|2[0-7])|9(0[1-9]|[1-6]\d|7[0-8]))|16(5[2-9]|[6-7]\d)|50(0\d|1\d|2[1-9]|[3-4]\d|5[0-8])))"),
+        ("hipercard", r"^(606282|3841)"),
+        ("amex", r"^3[47]"),
+        ("diners", r"^3(0[0-5]|[68])"),
+        ("visa", r"^4"),
+        ("mastercard", r"^(5[1-5]|2(2[2-9]|[3-6]\d|7[01]|720))"),
+    ]
+    for nome, padrao in prefixos:
+        if re.match(padrao, d):
+            return nome
+    return None
+
+
+def validar_chave_nfe(chave: str) -> bool:
+    """Valida a chave de acesso de NF-e/NFC-e/CT-e (44 dígitos, DV módulo 11)."""
+    digitos = limpar_digitos(chave)
+    if len(digitos) != 44:
+        return False
+    pesos = [(2 + i % 8) for i in range(43)][::-1]
+    soma = sum(int(d) * p for d, p in zip(digitos[:43], pesos, strict=False))
+    resto = soma % 11
+    dv = 0 if resto < 2 else 11 - resto
+    return dv == int(digitos[43])
+
+
+def dados_chave_nfe(chave: str) -> dict[str, str]:
+    """Decompõe a chave de acesso: UF, ano/mês de emissão, CNPJ do emitente, modelo, série e número."""
+    digitos = limpar_digitos(chave)
+    if not validar_chave_nfe(digitos):
+        raise ErroRPA("Chave de acesso inválida.")
+    modelos = {"55": "NF-e", "65": "NFC-e", "57": "CT-e", "58": "MDF-e", "67": "CT-e OS"}
+    return {
+        "uf_codigo": digitos[:2],
+        "uf": _UFS_IBGE.get(digitos[:2], ""),
+        "ano_mes": f"20{digitos[2:4]}-{digitos[4:6]}",
+        "cnpj_emitente": digitos[6:20],
+        "modelo": digitos[20:22],
+        "modelo_nome": modelos.get(digitos[20:22], ""),
+        "serie": str(int(digitos[22:25])),
+        "numero": str(int(digitos[25:34])),
+        "tipo_emissao": digitos[34],
+        "codigo_numerico": digitos[35:43],
+        "digito": digitos[43],
+    }
+
+
+def formatar_chave_nfe(chave: str) -> str:
+    """Chave de acesso em blocos de 4 dígitos (como no DANFE)."""
+    digitos = limpar_digitos(chave)
+    return " ".join(digitos[i : i + 4] for i in range(0, len(digitos), 4))
+
+
+def _mod10_boleto(numero: str) -> int:
+    total = 0
+    for indice, caractere in enumerate(reversed(numero)):
+        valor = int(caractere) * (2 if indice % 2 == 0 else 1)
+        total += valor // 10 + valor % 10
+    return (10 - total % 10) % 10
+
+
+def _mod11_boleto(numero: str) -> int:
+    total = sum(int(c) * (2 + i % 8) for i, c in enumerate(reversed(numero)))
+    dv = 11 - total % 11
+    return 1 if dv in (0, 10, 11) else dv
+
+
+def _codigo_barras_boleto(linha: str) -> str:
+    d = limpar_digitos(linha)
+    if len(d) == 44:
+        return d
+    if len(d) != 47:
+        raise ErroRPA("Boleto bancário: informe a linha digitável (47 dígitos) ou o código de barras (44).")
+    return d[:4] + d[32] + d[33:47] + d[4:9] + d[10:20] + d[21:31]
+
+
+def validar_boleto(linha_ou_codigo: str) -> bool:
+    """Valida boleto bancário (linha digitável de 47 dígitos ou código de barras de 44)."""
+    d = limpar_digitos(linha_ou_codigo)
+    try:
+        if len(d) == 47:
+            campos = ((d[:9], d[9]), (d[10:20], d[20]), (d[21:31], d[31]))
+            if any(_mod10_boleto(c) != int(dv) for c, dv in campos):
+                return False
+        codigo = _codigo_barras_boleto(d)
+    except ErroRPA:
+        return False
+    return _mod11_boleto(codigo[:4] + codigo[5:]) == int(codigo[4])
+
+
+def dados_boleto(linha_ou_codigo: str, referencia: date | None = None) -> dict[str, object]:
+    """Banco, valor e vencimento de um boleto bancário.
+
+    O fator de vencimento reiniciou em 22/02/2025 (fator 1000); quando os dois
+    ciclos são possíveis, usa a data mais próxima da ``referencia`` (hoje).
+    """
+    if not validar_boleto(linha_ou_codigo):
+        raise ErroRPA("Boleto inválido (confira a linha digitável).")
+    codigo = _codigo_barras_boleto(linha_ou_codigo)
+    fator = int(codigo[5:9])
+    vencimento = None
+    if fator:
+        hoje_ = referencia or date.today()
+        candidatos = [date(1997, 10, 7) + timedelta(days=fator), date(2022, 5, 29) + timedelta(days=fator)]
+        vencimento = min(candidatos, key=lambda c: abs((c - hoje_).days))
+    return {
+        "banco": codigo[:3],
+        "moeda": codigo[3],
+        "vencimento": vencimento,
+        "valor": int(codigo[9:19]) / 100,
+        "codigo_barras": codigo,
+    }
+
+
+def validar_url(url: str, exigir_https: bool = False) -> bool:
+    """Valida uma URL http(s) com domínio."""
+    from urllib.parse import urlparse
+
+    partes = urlparse(str(url).strip())
+    esquemas = {"https"} if exigir_https else {"http", "https"}
+    host = partes.hostname or ""
+    if partes.scheme not in esquemas or not host:
+        return False
+    return host == "localhost" or "." in host
+
+
+def validar_uuid(valor: str) -> bool:
+    import uuid
+
+    try:
+        uuid.UUID(str(valor))
+        return True
+    except ValueError:
+        return False
+
+
+def tipo_chave_pix(chave: str) -> str | None:
+    """Identifica a chave Pix: ``cpf``, ``cnpj``, ``email``, ``telefone`` ou ``aleatoria`` (None se inválida)."""
+    texto = str(chave).strip()
+    if validar_uuid(texto):
+        return "aleatoria"
+    if "@" in texto:
+        return "email" if validar_email(texto) else None
+    if texto.startswith("+"):
+        return "telefone" if re.fullmatch(r"\+55\d{10,11}", texto) else None
+    digitos = limpar_digitos(texto)
+    if len(digitos) == 11 and validar_cpf(digitos) and not re.search(r"[()]", texto):
+        return "cpf"
+    if len(digitos) == 14 and validar_cnpj(digitos):
+        return "cnpj"
+    if validar_telefone_br(texto):
+        return "telefone"
+    return None
+
+
+def uf_por_codigo_ibge(codigo: str | int) -> str | None:
+    """Sigla da UF pelo código IBGE (``35`` → ``'SP'``; aceita o código do município)."""
+    return _UFS_IBGE.get(str(codigo)[:2])
+
+
 __all__ = [
     "limpar_digitos",
     "validar_cpf",
@@ -354,4 +602,21 @@ __all__ = [
     "idade",
     "formatar_moeda_br",
     "converter_moeda_br",
+    "validar_pis",
+    "formatar_pis",
+    "validar_placa",
+    "formatar_placa",
+    "placa_para_mercosul",
+    "validar_renavam",
+    "validar_cartao_credito",
+    "bandeira_cartao",
+    "validar_chave_nfe",
+    "dados_chave_nfe",
+    "formatar_chave_nfe",
+    "validar_boleto",
+    "dados_boleto",
+    "validar_url",
+    "validar_uuid",
+    "tipo_chave_pix",
+    "uf_por_codigo_ibge",
 ]

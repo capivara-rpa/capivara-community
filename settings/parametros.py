@@ -102,6 +102,32 @@ SAP_DOCAI_TIPO_DOCUMENTO = os.getenv("SAP_DOCAI_TIPO_DOCUMENTO", "invoice")
 SAP_DOCAI_SERVICE_KEY = os.getenv("SAP_DOCAI_SERVICE_KEY", "")
 
 # ----------------------------------------------------------------------
+# Oracle Fusion Cloud ERP (REST fscmRestApi)
+# ----------------------------------------------------------------------
+ORACLE_URL = os.getenv("ORACLE_URL", "")
+ORACLE_USUARIO = os.getenv("ORACLE_USUARIO", "")
+ORACLE_SENHA = os.getenv("ORACLE_SENHA", "")
+ORACLE_TOKEN = os.getenv("ORACLE_TOKEN", "")
+ORACLE_VERSAO_API = os.getenv("ORACLE_VERSAO_API", "11.13.18.05")
+
+# ----------------------------------------------------------------------
+# TOTVS (Protheus/RM) — API padrão Cliente/Fornecedor
+# ----------------------------------------------------------------------
+TOTVS_URL = os.getenv("TOTVS_URL", "")
+TOTVS_USUARIO = os.getenv("TOTVS_USUARIO", "")
+TOTVS_SENHA = os.getenv("TOTVS_SENHA", "")
+TOTVS_AUTENTICACAO = os.getenv("TOTVS_AUTENTICACAO", "basic")
+TOTVS_TENANT = os.getenv("TOTVS_TENANT", "")
+TOTVS_SEPARADOR_ID = os.getenv("TOTVS_SEPARADOR_ID", "|")
+
+# ----------------------------------------------------------------------
+# PushinPay (gateway PIX)
+# ----------------------------------------------------------------------
+PUSHINPAY_TOKEN = os.getenv("PUSHINPAY_TOKEN", "")
+PUSHINPAY_SANDBOX = os.getenv("PUSHINPAY_SANDBOX", "false").strip().lower() in {"1", "true", "sim", "s", "yes"}
+PUSHINPAY_URL = os.getenv("PUSHINPAY_URL", "")
+
+# ----------------------------------------------------------------------
 # E-mail / SMTP
 # ----------------------------------------------------------------------
 SMTP_SERVIDOR = os.getenv("SMTP_SERVIDOR", "")

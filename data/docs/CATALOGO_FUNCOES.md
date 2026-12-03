@@ -66,6 +66,43 @@ navegador.finalizar()
 | `aguardar_download(nome_parcial)` | Espera download terminar | — |
 | `encontrar_ultimo_download()` | Último arquivo baixado | — |
 
+### Rolagem, janela, mouse, formulários e página (comandos novos)
+
+| Função | O que faz |
+|---|---|
+| `rolar_para_topo()` / `rolar_para_fim()` | Vai ao topo / ao fim da página |
+| `rolar_para_baixo(pixels=600)` / `rolar_para_cima(pixels=600)` / `rolar_horizontal(pixels)` | Rola por pixels |
+| `rolar_elemento(seletor, pixels, para='baixo'\|'cima'\|'topo'\|'fim')` | Rola tabelas/modais com barra própria |
+| `rolar_ate_texto(texto)` | Rola até o texto aparecer na tela |
+| `rolar_ate_carregar_tudo(maximo_rolagens=30, pausa=1)` | Rolagem infinita até a página parar de crescer |
+| `obter_posicao_rolagem()` / `chegou_ao_fim_da_pagina()` | Onde está a rolagem |
+| `atualizar_pagina(ignorar_cache=False)` / `avancar_pagina()` | F5 (opcionalmente sem cache) / avançar |
+| `abrir_url_em_nova_aba(url)` / `quantidade_abas()` | Abas |
+| `maximizar_janela()` / `minimizar_janela()` / `tela_cheia()` / `redimensionar_janela(l, a)` | Janela |
+| `definir_zoom(percentual)` | Zoom da página |
+| `duplo_clique(seletor)` / `clique_direito(seletor)` / `passar_mouse(seletor)` | Mouse |
+| `clicar_via_js(seletor)` | Clique quando algo sobreposto bloqueia o normal |
+| `aguardar_clicavel(seletor)` / `aguardar_e_clicar(seletor)` | Espera ficar clicável |
+| `clicar_e_aguardar(seletor, seletor_esperado)` | Clica e espera o resultado aparecer |
+| `clicar_em_todos(seletor)` | Clica em todos os elementos do seletor |
+| `destacar_elemento(seletor)` | Contorna o elemento (depuração/vídeos) |
+| `preencher_formulario({seletor: valor}, enviar=None)` | Vários campos de uma vez (bool = checkbox, select por texto) |
+| `digitar_e_confirmar(seletor, texto)` | Digita e tecla Enter |
+| `definir_valor_via_js(seletor, valor)` | Campos com máscara que rejeitam digitação |
+| `desmarcar_checkbox(seletor)` / `checkbox_marcado(seletor)` / `elemento_habilitado(seletor)` | Estado de campos |
+| `obter_textos(seletor)` / `obter_atributos(seletor, atributo)` / `obter_links()` | Ler vários elementos |
+| `obter_estilo(seletor, propriedade)` / `remover_elemento(seletor)` | CSS / tirar banner ou pop-up |
+| `salvar_pagina_pdf(nome)` / `salvar_html(nome)` | Página em PDF / HTML em `data/output/` |
+| `limpar_cookies()` / `ler_local_storage(chave)` / `gravar_local_storage(chave, valor)` / `limpar_local_storage()` | Sessão e armazenamento |
+| `aguardar_requisicoes()` | Espera a página e o jQuery (se houver) ficarem ociosos |
+
+```python
+navegador.rolar_ate_carregar_tudo()                  # feed com rolagem infinita
+produtos = navegador.obter_textos(".produto .nome")
+navegador.preencher_formulario({"#cpf": "123.456.789-09", "#aceite": True}, enviar="#enviar")
+navegador.salvar_pagina_pdf("comprovante")
+```
+
 > **Sobre selectores**: você pode passar XPATH (`//div[@id='x']`), ID (`@nome`)
 > ou CSS (`#id`, `.classe`). Tudo é convertido sozinho.
 
@@ -173,6 +210,132 @@ sap.sap_salvar_resultado(resultado, "data/output/nota-extraida.json")
 Variáveis de ambiente: `SAP_DOCAI_API_URL`, `SAP_DOCAI_TOKEN_URL`,
 `SAP_DOCAI_CLIENT_ID`, `SAP_DOCAI_CLIENT_SECRET`, `SAP_DOCAI_CLIENTE_ID`,
 `SAP_DOCAI_TIPO_DOCUMENTO` e `SAP_DOCAI_SERVICE_KEY`.
+
+---
+
+## 🏛️ Oracle Fusion Cloud ERP — `from core.rpa import oracle`
+
+Cadastro de **fornecedores** pela REST API do Oracle Fusion (`fscmRestApi`):
+fornecedor, endereço, site, atribuição à BU, contato e conta bancária.
+Autenticação Basic (usuário de integração) ou Bearer (token OAuth), vindas do
+`.env` — nunca hardcoded. Parâmetros em português viram os campos da Oracle;
+campos extras podem ir com o nome da Oracle (`PaymentTermsId=...`).
+
+| Função | O que faz |
+|---|---|
+| `ClienteOracle(url, usuario, senha \| token)` | Cria o cliente (`/fscmRestApi/resources/11.13.18.05`) |
+| `listar_fornecedores(nome, numero, cnpj, filtro)` / `buscar_fornecedor(...)` | Consulta (`nome` aceita `%`) |
+| `obter_fornecedor(id, expandir="addresses,sites,contacts")` | Dados do fornecedor com os filhos |
+| `criar_fornecedor(nome, numero, tipo, cnpj)` / `editar_fornecedor(id, ...)` / `inativar_fornecedor(id)` | Fornecedor |
+| `criar_endereco(id, nome, logradouro, cidade, estado, cep, email)` / `editar_endereco` / `listar_enderecos` | Endereços |
+| `criar_site(id, nome, unidade_negocio, endereco_id)` / `editar_site` / `listar_sites` | Sites (locais) |
+| `atribuir_site(id, site_id, unidade_negocio)` | Libera o site para uma BU cliente |
+| `criar_contato(id, nome, sobrenome, email)` / `editar_contato` / `listar_contatos` | Contatos |
+| `criar_conta_bancaria(party_id, numero_conta, banco_id, agencia_id)` / `editar_conta_bancaria` | Conta bancária externa |
+| `vincular_conta_fornecedor(party_id, conta_id, site_id=None)` | Atribui a conta ao beneficiário do fornecedor/site |
+| `cadastrar_fornecedor_completo(fornecedor, endereco, site, atribuicao, contato, conta)` | Tudo na ordem certa |
+| `requisitar(metodo, caminho, dados)` / `listar(caminho, filtro)` | Qualquer outro recurso REST |
+
+```python
+from core.rpa.oracle import ClienteOracle
+
+oracle = ClienteOracle()
+resultado = oracle.cadastrar_fornecedor_completo(
+    fornecedor={"nome": "ACME Ltda", "cnpj": "12345678000190", "tipo": "SUPPLIER"},
+    endereco={"nome": "MATRIZ", "logradouro": "Av. Paulista, 1000", "cidade": "São Paulo",
+              "estado": "SP", "cep": "01310-100", "email": "fiscal@acme.com"},
+    site={"nome": "MATRIZ-SP", "unidade_negocio": "BU Brasil"},
+    atribuicao={},
+    contato={"nome": "Maria", "sobrenome": "Silva", "email": "maria@acme.com"},
+    conta={"numero_conta": "123456", "digito": "7", "banco_id": 1001, "agencia_id": 2002},
+)
+```
+
+Variáveis de ambiente: `ORACLE_URL`, `ORACLE_USUARIO`, `ORACLE_SENHA`,
+`ORACLE_TOKEN` e `ORACLE_VERSAO_API`. Os campos obrigatórios variam por release
+e configuração do ambiente — teste num ambiente de homologação antes.
+
+---
+
+## 🟦 TOTVS Protheus / RM — `from core.rpa import totvs`
+
+Cadastro de **fornecedores** pela API padrão Cliente/Fornecedor da TOTVS
+(`/api/crm/v1/customerVendor`, contrato `CustomerVendor` v2): Protheus 12.1.21+
+e RM 12.1.29+. Autenticação Basic (padrão) ou OAuth2 (`/api/oauth2/v1/token`);
+`TOTVS_TENANT` (`"01,01"`) vai no cabeçalho `tenantId`. No Protheus a URL
+costuma terminar em `/rest`.
+
+| Função | O que faz |
+|---|---|
+| `ClienteTOTVS(url, usuario, senha, autenticacao="basic", tenant=None)` | Cria o cliente |
+| `listar_fornecedores(pagina, por_pagina, ordem, filtro, todos)` | Lista (`filtro` só no RM) |
+| `obter_fornecedor(codigo, loja)` / `buscar_fornecedor(codigo, loja)` | Dados do fornecedor (`buscar` devolve `None` se não existir) |
+| `criar_fornecedor(codigo, loja, nome, cnpj=..., endereco={...}, contas=[...], contatos=[...])` | Inclui (POST, `type="2"`) |
+| `editar_fornecedor(codigo, loja, ...)` / `inativar_fornecedor` / `ativar_fornecedor` / `excluir_fornecedor` | Altera (PUT), bloqueia, exclui |
+| `atualizar_endereco(codigo, loja, logradouro, numero, bairro, cep, cidade_codigo, uf)` | Endereço principal |
+| `adicionar_conta_bancaria(codigo, loja, banco, agencia, conta, digito_conta)` | Conta bancária (FIL no Protheus), sem duplicar |
+| `adicionar_contato(codigo, loja, nome, email, telefone)` | Contato |
+| `montar_fornecedor(...)` / `montar_endereco` / `montar_conta_bancaria` / `montar_contato` | Monta o JSON da TOTVS a partir de parâmetros em português |
+| `requisitar(metodo, caminho, dados)` | Qualquer outra rota REST |
+
+```python
+from core.rpa.totvs import ClienteTOTVS
+
+totvs = ClienteTOTVS()
+totvs.criar_fornecedor(
+    "F00001", "01", "ACME Ltda", nome_fantasia="ACME", cnpj="12.345.678/0001-90",
+    endereco={"logradouro": "Av. Paulista", "numero": "1000", "bairro": "Bela Vista",
+              "cep": "01310-100", "cidade_codigo": "50308", "cidade": "São Paulo", "uf": "SP"},
+    email="fiscal@acme.com",
+)
+totvs.adicionar_conta_bancaria("F00001", "01", banco="341", agencia="1234", conta="56789", digito_conta="0")
+```
+
+Variáveis de ambiente: `TOTVS_URL`, `TOTVS_USUARIO`, `TOTVS_SENHA`,
+`TOTVS_AUTENTICACAO` (`basic`/`oauth2`), `TOTVS_TENANT` e `TOTVS_SEPARADOR_ID`
+(como código e loja formam o ID na URL; padrão `|`). Valide em homologação: o
+Protheus pode exigir campos obrigatórios do dicionário (SX3) do cliente.
+
+---
+
+## 💸 PushinPay (PIX) — `from core.rpa import pushinpay`
+
+Gateway PIX brasileiro (API REST com `Authorization: Bearer`). Os comandos recebem
+valores em **reais** (`10`, `"R$ 25,90"`) e convertem para centavos, que é o que a API
+espera (`valor_em_centavos=True` para mandar centavos direto). Fonte: repositório
+oficial `Pushin-Pay/pushinpay-mcp-server` (OpenAPI) e https://app.theneo.io/pushinpay/pix.
+
+| Função | O que faz |
+|---|---|
+| `ClientePushinPay(token, sandbox=False)` | Produção `api.pushinpay.com.br` ou sandbox `api-sandbox…` |
+| `criar_cobranca_pix(valor, descricao, webhook_url, split=[{'conta', 'valor'}])` | Cobrança PIX: `id`, `qr_code` (copia-e-cola) e `qr_code_base64` (mín. R$ 0,50) |
+| `salvar_qr_code(cobranca, "data/output/pix.png")` | Grava a imagem do QR Code |
+| `consultar_transacao(id)` / `esta_pago(id)` | Status `created`, `paid` ou `canceled` — **espera sozinho** o limite de 1 consulta/min |
+| `aguardar_pagamento(id, tempo_max=900)` | Consulta a cada 60s até pagar/cancelar (robôs sem servidor de webhook) |
+| `reembolsar(id)` | Estorno (até 30 dias; não cancela assinatura) |
+| `sacar_pix(valor, chave_pix, cpf_cnpj_recebedor)` | Saque D0 — só para chave do **próprio titular** (mín. R$ 1,00) |
+| `consultar_saldo()` | Disponível e bloqueado (centavos e `*_reais`) |
+| `criar_assinatura(valor, webhook_url, frequencia='mensal', valor_promocional, cliente, split)` / `listar_assinaturas()` / `cancelar_assinatura(id)` | PIX recorrente |
+| `criar_boleto(dados)` / `consultar_boleto` / `boletos_por_periodo` / `dados_boleto` / `baixar_pdf_boleto` / `cancelar_boleto` | Boletos |
+| `obter_conta(id)` / `infracao_da_transacao(id)` / `listar_infracoes()` | Conta destino de split e MED |
+| `validar_webhook(cabecalhos, nome, valor)` / `ler_webhook(payload)` | Confere o cabeçalho do painel e normaliza o aviso (`pago`, `valor_reais`…) |
+| `requisitar(metodo, caminho, dados)` | Qualquer outra rota |
+
+```python
+from core.rpa.pushinpay import ClientePushinPay
+
+pix = ClientePushinPay()
+cobranca = pix.criar_cobranca_pix(25.90, descricao="Pedido 123")
+pix.salvar_qr_code(cobranca, "data/output/pix-pedido-123.png")
+pago = pix.aguardar_pagamento(cobranca["id"], tempo_max=900)
+```
+
+Regras da PushinPay: não existe status `failed` (cobrança não paga fica `created`
+até expirar); só preencha `webhook_url` se houver servidor para receber; o token
+pode ser restrito por IP (`401 IP não configurado`). **Termos de Uso, item 4.10**:
+informe nos canais de venda que a PushinPay atua exclusivamente como processadora
+de pagamentos (texto em `pushinpay.AVISO_PROCESSADORA`). Variáveis de ambiente:
+`PUSHINPAY_TOKEN`, `PUSHINPAY_SANDBOX`, `PUSHINPAY_URL`.
 
 ---
 
@@ -391,6 +554,20 @@ texto.extrair_emails("fale com a@b.com")        # ['a@b.com']
 texto.capitalizar_nome("ana de souza")          # 'Ana de Souza'
 ```
 
+### Texto — extração e formatos (comandos novos)
+
+| Função | O que faz |
+|---|---|
+| `extrair_cpfs(texto)` / `extrair_cnpjs(texto)` / `extrair_ceps(texto)` / `extrair_telefones(texto)` | Documentos e contatos de um texto livre |
+| `extrair_datas(texto)` / `extrair_valores_monetarios(texto)` | Datas e valores `R$` (como `float`) |
+| `extrair_entre(texto, inicio, fim, todos=False)` / `extrair_apos(texto, rotulo)` | Trechos por marcadores (e-mails, PDFs) |
+| `remover_html(texto)` / `remover_caracteres_especiais(texto)` / `apenas_letras(texto)` | Limpeza |
+| `preencher_esquerda(valor, tamanho)` / `preencher_direita(...)` / `campo_posicional(valor, tamanho, numerico)` | Arquivos posicionais (CNAB) |
+| `para_snake_case(texto)` / `para_camel_case(texto)` / `para_titulo(texto)` / `iniciais(nome)` | Conversões de formato |
+| `contar_ocorrencias(texto, trecho)` / `contem_algum(texto, termos)` | Busca sem diferenciar maiúsculas/acentos |
+| `quebrar_linhas(texto, largura)` | Quebra sem cortar palavras |
+| `mascarar_texto(texto, visiveis=4)` / `mascarar_documento(cpf_ou_cnpj)` | Máscaras para logs (LGPD) |
+
 ## 🇧🇷 Validação / formatos BR — `from core.rpa import validacao` (`core/rpa/validacao.py`)
 
 | Função | O que faz |
@@ -418,6 +595,19 @@ validacao.validar_cpf("529.982.247-25")          # True
 validacao.adicionar_dias_uteis("2026-01-02", 1)  # date(2026, 1, 5)
 validacao.formatar_moeda_br(1234.56)             # 'R$ 1.234,56'
 ```
+
+### Validação — outros documentos e códigos (comandos novos)
+
+| Função | O que faz |
+|---|---|
+| `validar_pis(pis)` / `formatar_pis(pis)` | PIS/PASEP/NIT |
+| `validar_placa(placa)` / `formatar_placa(placa)` / `placa_para_mercosul(placa)` | Placas antiga e Mercosul |
+| `validar_renavam(renavam)` | RENAVAM |
+| `validar_cartao_credito(numero)` / `bandeira_cartao(numero)` | Luhn + bandeira (visa, mastercard, amex, elo…) |
+| `validar_chave_nfe(chave)` / `dados_chave_nfe(chave)` / `formatar_chave_nfe(chave)` | Chave de acesso NF-e/NFC-e/CT-e: UF, mês, CNPJ, modelo, série, número |
+| `validar_boleto(linha)` / `dados_boleto(linha)` | Boleto bancário: banco, valor e vencimento (com o novo fator de 2025) |
+| `validar_url(url)` / `validar_uuid(valor)` / `tipo_chave_pix(chave)` | URL, UUID e tipo da chave Pix |
+| `uf_por_codigo_ibge(codigo)` | `35` / `3550308` → `'SP'` |
 
 ## 🗄️ Banco SQLite — `from core.rpa import banco` (`core/rpa/banco.py`)
 
@@ -497,6 +687,86 @@ from core.rpa import notificacoes
 
 notificacoes.enviar_slack(webhook, "Relatório gerado!", titulo="Robô de clientes")
 notificacoes.enviar_telegram(BOT_TOKEN, CHAT_ID, "Job concluído ✅")
+```
+
+## 📅 Datas — `from core.rpa import datas` (`core/rpa/datas.py`)
+
+Aceita `date`, `datetime` ou texto (`"31/12/2026"`, `"2026-12-31"`, `"20261231"`…).
+Dias úteis já consideram os **feriados nacionais** (inclui Carnaval, Sexta-feira
+Santa e Corpus Christi); feriados locais vão em `feriados_extras=[...]`.
+
+| Função | O que faz |
+|---|---|
+| `para_data(valor, formato=None)` / `para_datetime(...)` | Converte (detecta o formato sozinho) |
+| `hoje()` / `agora()` / `formatar_data(valor, formato)` / `formatar_data_hora()` / `data_iso(valor)` | Atual e formatação |
+| `timestamp(valor)` / `carimbo_arquivo()` | `1796428800` / `'20261203_143005'` |
+| `adicionar_dias/semanas/meses/anos/horas/minutos(valor, n)` | Soma (negativo subtrai); meses ajustam o fim do mês |
+| `diferenca_em_dias/horas/minutos/meses(inicio, fim)` | Diferenças |
+| `esta_entre(data, inicio, fim)` / `venceu(data)` / `dias_para_vencer(data)` | Prazos |
+| `primeiro_dia_do_mes` / `ultimo_dia_do_mes` / `primeiro_dia_do_ano` / `ultimo_dia_do_ano` | Limites do período |
+| `inicio_da_semana` / `fim_da_semana` / `semana_do_ano` / `trimestre` | Semana e trimestre |
+| `nome_dia_semana(data)` / `nome_mes(mes)` / `data_por_extenso(data)` | `'quinta-feira'`, `'dezembro'`, `'3 de dezembro de 2026'` |
+| `competencia(data)` / `competencia_anterior(data)` | `'12/2026'` (fechamentos, folha, impostos) |
+| `intervalo_de_datas(inicio, fim)` / `dias_no_mes(ano, mes)` / `e_bissexto(ano)` | Calendário |
+| `feriados_do_ano(ano)` / `e_feriado(data)` / `e_fim_de_semana(data)` / `e_dia_util(data)` | Feriados |
+| `somar_dias_uteis(data, n)` / `contar_dias_uteis(inicio, fim)` | Dias úteis |
+| `proximo_dia_util(data)` / `dia_util_anterior(data)` | Ajuste de vencimento |
+| `primeiro_dia_util_do_mes` / `ultimo_dia_util_do_mes` / `enesimo_dia_util_do_mes(n)` | Ex.: 5º dia útil |
+| `duracao_legivel(segundos)` / `with cronometro("etapa")` | `'1h 02min 03s'` e medição de tempo no log |
+
+```python
+from core.rpa import datas
+
+datas.enesimo_dia_util_do_mes(5)          # 5º dia útil do mês atual
+datas.adicionar_meses("31/01/2026", 1)    # date(2026, 2, 28)
+with datas.cronometro("baixar notas"):
+    ...
+```
+
+## 🔢 Números — `from core.rpa import numeros` (`core/rpa/numeros.py`)
+
+| Função | O que faz |
+|---|---|
+| `converter_numero(valor, padrao=None)` | Lê `"R$ 1.234,56"`, `"1,234.56"`, `"12,5%"`, `"(1.000,00)"` |
+| `converter_inteiro` / `converter_decimal(valor, casas=2)` / `e_numero(valor)` | Conversões (Decimal exato para dinheiro) |
+| `formatar_numero(valor, casas=2)` / `formatar_moeda(valor)` / `formatar_percentual(0.1234)` | `'1.234,50'`, `'R$ 1.234,50'`, `'12,34%'` |
+| `formatar_bytes(1536)` / `formatar_numero_compacto(1500)` / `preencher_zeros(42, 5)` | `'1,5 KB'`, `'1,5 mil'`, `'00042'` |
+| `arredondar(valor, casas, modo='comercial'\|'bancario'\|'truncar')` / `truncar` / `limitar` | Arredondamento sem surpresas de `float` |
+| `calcular_percentual(parte, total)` / `valor_do_percentual` / `aplicar_percentual` / `variacao_percentual` | Percentuais |
+| `ratear(total, partes_ou_pesos)` | Divide sem perder centavos (a soma sempre bate) |
+| `juros_simples` / `juros_compostos` / `valor_parcela(valor, taxa, parcelas)` | Financeiro (parcela pela Tabela Price) |
+| `somar(valores)` / `media` / `mediana` / `maior_e_menor` | Estatística em listas com formatos misturados |
+| `numero_por_extenso(1234)` / `valor_por_extenso(1234.56)` | Por extenso (recibos, contratos) |
+
+```python
+from core.rpa import numeros
+
+numeros.ratear(100, 3)                 # [33.34, 33.33, 33.33]
+numeros.valor_por_extenso(1234.56)     # 'mil duzentos e trinta e quatro reais e cinquenta e seis centavos'
+```
+
+## 🧮 Variáveis — `from core.rpa import variaveis` (`core/rpa/variaveis.py`)
+
+| Função | O que faz |
+|---|---|
+| `esta_vazio(valor)` / `valor_ou_padrao(valor, padrao)` / `primeiro_preenchido(*valores)` | Vazios e padrões |
+| `para_texto` / `para_inteiro` / `para_decimal` / `para_booleano` / `para_lista` | Conversões que não quebram (`"Sim"` → True, `"a, b"` → lista) |
+| `ler_json(texto, padrao)` / `para_json(valor)` / `tipo_da_variavel(valor)` | JSON seguro e tipo amigável |
+| `obter_valor(dados, "a.b[0].c", padrao)` / `definir_valor(dados, caminho, valor)` | Caminhos em respostas de API |
+| `achatar_dicionario` / `desachatar_dicionario` / `mesclar_dicionarios` | Estruturas aninhadas (bom para planilhas) |
+| `filtrar_chaves` / `remover_chaves` / `renomear_chaves` / `remover_vazios` / `inverter_dicionario` | Dicionários |
+| `comparar_dicionarios(antes, depois)` | O que foi adicionado, removido e alterado |
+| `dividir_em_lotes(itens, tamanho)` / `remover_duplicados(itens, campo)` / `achatar_lista` | Listas |
+| `agrupar_por` / `ordenar_por` / `filtrar_por(**condicoes)` / `contar_ocorrencias` | Listas de dicts (registros) |
+| `somar_campo` / `extrair_campo` / `primeiro(**condicoes)` / `ultimo` | Consultas rápidas |
+| `diferenca_listas` / `intersecao_listas` / `zipar_para_dicionarios(cabecalho, linhas)` | Comparar e montar registros |
+
+```python
+from core.rpa import variaveis
+
+preco = variaveis.obter_valor(resposta, "dados.itens[0].preco", 0)
+for lote in variaveis.dividir_em_lotes(registros, 100):
+    api_post("/importar", json=lote)
 ```
 
 ## ➕ Extensões nos módulos existentes
