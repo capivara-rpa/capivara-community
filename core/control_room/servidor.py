@@ -137,33 +137,56 @@ def _exige_sessao(metodo: str, rota: str) -> bool:
     return False
 
 
-def _permissao_da_rota(metodo: str, rota: str) -> str | None:
+# Permissão exigida por prefixo de rota administrativa. A ordem importa: o
+# primeiro prefixo que casar vence (regras mais específicas primeiro).
+# Rota nova de POST precisa entrar aqui — sem isso ela cai na permissão
+# restrita ``_PERMISSAO_NAO_MAPEADA`` (negar por padrão) e o teste
+# ``test_toda_rota_post_tem_permissao_mapeada`` falha.
+# A permissão pode ser uma tupla: basta o usuário ter QUALQUER uma delas.
+Permissao = str | tuple[str, ...]
+
+_PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
+    # (prefixo, sufixo obrigatório ou None, permissão)
+    ("/api/orq/pacotes", None, "pacotes.instalar"),
+    ("/api/orq/automacoes", None, "pacotes.instalar"),
+    ("/api/orq/processos", None, "pacotes.instalar"),
+    ("/api/orq/jobs/", "/cancelar", "jobs.cancelar"),
+    ("/api/orq/jobs", None, "jobs.disparar"),
+    ("/api/orq/usuarios", None, "usuarios.gerir"),
+    ("/api/orq/papeis", None, "usuarios.gerir"),
+    ("/api/orq/permissoes", None, "usuarios.gerir"),
+    ("/api/orq/empresas", None, "usuarios.gerir"),
+    ("/api/orq/maquinas", None, "maquinas.gerir"),
+    ("/api/orq/auditoria", None, "auditoria.ver"),
+    ("/api/orq/assets", None, "assets.gerir"),
+    ("/api/orq/filas", None, "filas.gerir"),
+    # itens (prioridade etc.): permissão específica, ou a geral de filas
+    ("/api/orq/itens", None, ("filas.itens_gerir", "filas.gerir")),
+    ("/api/orq/licenca", None, "sistema.configurar"),
+    ("/api/orq/triggers", None, "triggers.gerir"),
+    ("/api/orq/congelamentos", None, "triggers.gerir"),
+    ("/api/orq/fluxos", None, "pdd.gerir"),
+)
+
+# POST administrativo sem regra explícita: exige a permissão mais restrita
+# (na prática, só administradores) em vez de liberar qualquer usuário logado.
+_PERMISSAO_NAO_MAPEADA = "sistema.configurar"
+
+
+def _permissao_da_rota(metodo: str, rota: str) -> Permissao | None:
     """Permissão exigida por uma rota administrativa (``None`` = só autenticação)."""
-    if rota.startswith(("/api/orq/pacotes", "/api/orq/automacoes", "/api/orq/processos")):
-        return "pacotes.instalar"
-    if rota.startswith("/api/orq/jobs/") and rota.endswith("/cancelar"):
-        return "jobs.cancelar"
-    if rota.startswith(
-        ("/api/orq/usuarios", "/api/orq/papeis", "/api/orq/permissoes", "/api/orq/empresas")
-    ):
-        return "usuarios.gerir"
-    if rota.startswith("/api/orq/maquinas"):
-        return "maquinas.gerir"
-    if rota.startswith("/api/orq/auditoria"):
-        return "auditoria.ver"
-    if rota.startswith("/api/orq/assets"):
-        return "assets.gerir"
-    if rota.startswith("/api/orq/filas"):
-        return "filas.gerir"
-    if rota.startswith("/api/orq/licenca"):
-        return "sistema.configurar"
-    if rota.startswith(("/api/orq/triggers", "/api/orq/congelamentos")):
-        return "triggers.gerir"
-    if rota.startswith("/api/orq/fluxos"):
-        return "pdd.gerir"
-    if rota.startswith("/api/orq/jobs"):
-        return "jobs.disparar"
+    for prefixo, sufixo, permissao in _PERMISSOES_POR_PREFIXO:
+        if rota.startswith(prefixo) and (sufixo is None or rota.endswith(sufixo)):
+            return permissao
+    if metodo == "POST":
+        return _PERMISSAO_NAO_MAPEADA
     return None
+
+
+def _tem_permissao(concedidas, exigida: Permissao) -> bool:
+    """Diz se ``concedidas`` cobre ``exigida`` (texto ou tupla de alternativas)."""
+    alternativas = (exigida,) if isinstance(exigida, str) else exigida
+    return any(permissao in concedidas for permissao in alternativas)
 
 
 class ManipuladorControlRoom(ManipuladorPainel):
@@ -222,8 +245,9 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 return False
             permissao = _permissao_da_rota(metodo, rota)
             admin = bool(sessao["usuario"].get("admin"))
-            if permissao and not admin and permissao not in sessao["permissoes"]:
-                self._json(403, {"erro": f"Sem permissão ({permissao})."})
+            if permissao and not admin and not _tem_permissao(sessao["permissoes"], permissao):
+                exigida = permissao if isinstance(permissao, str) else " ou ".join(permissao)
+                self._json(403, {"erro": f"Sem permissão ({exigida})."})
                 return False
         return True
 

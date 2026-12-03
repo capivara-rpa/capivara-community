@@ -143,7 +143,7 @@ function marcarConexao(ok, detalhe = "") {
 // ---------- resumo ----------
 const ORDEM_CARTOES = [
     "iniciado", "processando", "finalizado",
-    "falha", "erro_negocio", "erro_sistemico", "erro_critico",
+    "falha", "erro_negocio", "erro_sistemico", "erro_critico", "cancelado",
 ];
 
 function renderResumo(resumo) {

@@ -182,9 +182,10 @@ LAGOA_TOKEN = _env("LAGOA_TOKEN", "CONTROL_ROOM_TOKEN", padrao="")
 CONTROL_ROOM_TOKEN = LAGOA_TOKEN
 
 # Login/RBAC da Lagoa (interface web). O primeiro admin é criado na
-# primeira subida com estas credenciais (troque a senha depois!).
+# primeira subida. Sem ADMIN_SENHA, a Lagoa gera uma senha aleatória e grava
+# em PASTA_DATA/admin_inicial.txt (permissão 0600) — nunca usa "admin".
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@rpa.local").strip()
-ADMIN_SENHA = os.getenv("ADMIN_SENHA", "admin")
+ADMIN_SENHA = os.getenv("ADMIN_SENHA", "")
 
 # Exigir login (sessão) para as ações do painel? Ligado por padrão (igual ao
 # Cloud). Use LAGOA_AUTH=false apenas em laboratório isolado/sem rede.
@@ -255,3 +256,13 @@ else:
 # dependências e executa o fluxo nesse ambiente. Desligue com
 # RPA_INSTALAR_DEPENDENCIAS=false para sempre rodar no ambiente do agente.
 INSTALAR_DEPENDENCIAS = _como_bool(os.getenv("RPA_INSTALAR_DEPENDENCIAS"), True)
+
+# O agente roda cada robô num subprocesso próprio: código sempre recarregado,
+# robô que trava/quebra não derruba o agente, variáveis isoladas e
+# cancelamento de verdade. AGENTE_ISOLAR_ROBOS=false volta ao modo antigo
+# (no mesmo processo), útil só para depuração. O binário empacotado do
+# agente sempre roda no mesmo processo (não há interpretador para chamar).
+AGENTE_ISOLAR_ROBOS = _como_bool(os.getenv("AGENTE_ISOLAR_ROBOS"), True)
+# De quanto em quanto tempo (s) o agente pergunta à Lagoa se o job em
+# execução foi cancelado.
+AGENTE_INTERVALO_CANCELAMENTO = _como_int(os.getenv("AGENTE_INTERVALO_CANCELAMENTO"), 5)

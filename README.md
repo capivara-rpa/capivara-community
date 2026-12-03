@@ -432,8 +432,8 @@ cada job, sem menu separado.
 
 - **Login / RBAC (multiempresa)** — por padrão a Lagoa **exige login**
   (`LAGOA_AUTH=true`, igual ao Cloud). O primeiro start cria o admin padrão
-  (`ADMIN_EMAIL`/`ADMIN_SENHA`, padrão `admin@rpa.local` / `admin` — **troque em
-  produção**). A aba **Usuários** gerencia usuários, papéis e permissões
+  (`ADMIN_EMAIL`/`ADMIN_SENHA`; sem `ADMIN_SENHA`, a senha é **gerada** e gravada
+  em `data/admin_inicial.txt` com permissão 0600 — nunca `admin`). A aba **Usuários** gerencia usuários, papéis e permissões
   granulares (com rótulos amigáveis e perfis prontos em **Perfis de acesso**); a sessão é um
   cookie `HttpOnly` com validade de `SESSAO_HORAS`. Use `LAGOA_AUTH=false` só em
   laboratório isolado (sem login, sem token de agente).
@@ -592,6 +592,14 @@ cada job, sem menu separado.
   conflitam). Desligue com `RPA_INSTALAR_DEPENDENCIAS=false`. Comece pelo exemplo
   em `TEMPLATE/`.
 
+  Todo job roda num **subprocesso** próprio do agente: o código do robô é
+  recarregado a cada execução (não precisa reiniciar o agente depois de
+  atualizar um robô), um robô que trava ou quebra não derruba o agente, as
+  variáveis da automação não vazam e **Cancelar** na Lagoa encerra o robô na
+  hora (o agente confere a cada `AGENTE_INTERVALO_CANCELAMENTO` segundos).
+  `AGENTE_ISOLAR_ROBOS=false` volta ao modo antigo (mesmo processo), só para
+  depuração.
+
 - **Rede + token + TLS** — para rodar agentes em **outras máquinas**, suba a
   Lagoa com `HOST_LAGOA=0.0.0.0` (aceita a rede). Como o login vem ligado por
   padrão, o agente precisa de um **token de máquina** (ou do `LAGOA_TOKEN`
@@ -707,7 +715,8 @@ local** que transforma cada execução numa *trace*: status do robô e o passo a
 passo de cada ação, atualizando sozinho a cada 2 segundos.
 
 **Status acompanhados:** `iniciado` · `processando` · `finalizado` · `falha` ·
-`erro de negócio` · `erro sistêmico` · `erro crítico`.
+`erro de negócio` · `erro sistêmico` · `erro crítico` · `cancelado` (job cancelado na
+Lagoa durante a execução).
 
 Tudo roda com **SQLite + biblioteca padrão** — nenhuma dependência nova.
 

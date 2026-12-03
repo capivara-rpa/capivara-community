@@ -1,6 +1,6 @@
 """Dados de exemplo (mock) para o painel do monitor.
 
-Popula o banco com 8 robôs fictícios cobrindo **todos os status** possíveis,
+Popula o banco com 9 robôs fictícios cobrindo **todos os status** possíveis,
 cada um com o seu passo a passo — assim dá para ver o painel cheio sem
 esperar um robô de verdade rodar.
 
@@ -104,6 +104,14 @@ def _backup_banco() -> None:
     monitor.finalizar("Backup diário concluído")
 
 
+def _cobranca_boletos() -> None:
+    monitor = Monitor("robo_cobranca_boletos", relogio=_relogio(_agora_menos(hours=1), 9))
+    monitor.passo("Abrindo o portal do banco")
+    monitor.sucesso("42 boletos vencidos encontrados")
+    monitor.passo("Enviando lembretes de cobrança")
+    monitor.cancelado("Job cancelado na Lagoa pelo operador; robô encerrado")
+
+
 def _importacao_clientes(iniciado_em: datetime) -> None:
     Monitor("robo_importacao_clientes", relogio=_relogio(iniciado_em, 1))
 
@@ -121,10 +129,11 @@ def popular(reimprimir: bool = True) -> None:
     _envio_email()
     _conciliacao_bancaria()
     _backup_banco()
+    _cobranca_boletos()
     _importacao_clientes(_agora_menos(seconds=2))
 
     if reimprimir:
-        logger.success("Banco do monitor populado com 8 execuções de exemplo.")
+        logger.success("Banco do monitor populado com 9 execuções de exemplo.")
 
 
 def main() -> None:

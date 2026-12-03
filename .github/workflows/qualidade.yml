@@ -1,0 +1,49 @@
+name: qualidade
+
+# Lint + testes em todo push e pull request. O build-instaladores só compila
+# os binários; este workflow é o que garante que nada quebrou.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: ruff + pytest (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt ruff pytest
+
+      - name: Ruff
+        run: ruff check app core settings tests bot_test
+
+      - name: Compilar
+        run: python -m compileall -q app core settings capivara_rpa bot_test scripts
+
+      - name: Checar JavaScript dos painéis
+        run: |
+          node --check core/control_room/estatico/painel.js
+          node --check core/monitor/estatico/painel.js
+
+      - name: Pytest
+        env:
+          HEADLESS: "true"
+        run: python -m pytest -q

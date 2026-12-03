@@ -60,3 +60,6 @@ concepts/
 # ===== Memória comercial local =====
 AGENTS_COMERCIAL.md
 agents_comercial.md
+
+# ===== Guia local do Claude Code =====
+CLAUDE.md

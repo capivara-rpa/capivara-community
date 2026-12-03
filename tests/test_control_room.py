@@ -346,6 +346,43 @@ def test_permissao_da_rota_de_cancelar():
     )
 
 
+def _prefixos_post_da_lagoa() -> set[str]:
+    """Lê do código do servidor todos os recursos tratados em POST /api/orq/<recurso>."""
+    import inspect
+    import re
+
+    fonte = inspect.getsource(servidor_orq.ManipuladorControlRoom._atender_post_orq)
+    fonte += inspect.getsource(servidor_orq.ManipuladorControlRoom.do_POST)
+    recursos = set(re.findall(r'\["api", "orq", "([a-z_-]+)"', fonte))
+    recursos |= set(re.findall(r'"/api/orq/([a-z_-]+)', fonte))
+    return recursos
+
+
+def test_toda_rota_post_tem_permissao_mapeada():
+    recursos = _prefixos_post_da_lagoa()
+    assert {"jobs", "maquinas", "itens", "usuarios"} <= recursos  # a leitura funcionou
+
+    publicas = {"login", "logout"}  # tratadas antes da checagem de sessão
+    so_agente = {"agente"}  # protegidas por token de máquina
+    prefixos = [prefixo for prefixo, _, _ in servidor_orq._PERMISSOES_POR_PREFIXO]
+    sem_regra = []
+    for recurso in sorted(recursos - publicas):
+        rota = f"/api/orq/{recurso}/1/acao"
+        if recurso in so_agente:
+            assert servidor_orq._rota_de_agente("POST", rota), recurso
+            continue
+        if not any(rota.startswith(p) or f"/api/orq/{recurso}" == p for p in prefixos):
+            sem_regra.append(recurso)
+    assert not sem_regra, f"Rotas POST sem permissão explícita: {sem_regra}"
+
+
+def test_rota_post_nao_mapeada_exige_permissao_restrita():
+    # negar por padrão: rota nova esquecida não fica liberada para qualquer logado
+    assert servidor_orq._permissao_da_rota("POST", "/api/orq/rota-nova") == "sistema.configurar"
+    # GETs sem regra seguem só com autenticação (quando exigida)
+    assert servidor_orq._permissao_da_rota("GET", "/api/orq/painel") is None
+
+
 def test_token_confere_bearer_x_token_e_vazio():
     # Sem token configurado, tudo é liberado (dev/rede local)
     assert servidor_orq._token_confere({}, "")
@@ -547,6 +584,7 @@ def test_garantir_admin_padrao_e_idempotente():
     servico.garantir_admin_padrao()
     admins = [u for u in servico.listar_usuarios() if u["admin"]]
     assert len(admins) == 1
+
 
 
 # ----------------------------------------------------------------------

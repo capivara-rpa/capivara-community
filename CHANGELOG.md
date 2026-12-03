@@ -20,3 +20,19 @@ releases estáveis ficam no repositório oficial.
   camadas (`core/control_room/banco.py` e `core/monitor/banco.py`).
 - **Ainda não entrou no oficial**: está apenas neste repositório da comunidade,
   aguardando avaliação via issue/RFC antes de ir para a branch `next`.
+
+## 2026-12-03 — Agente mais robusto, cancelamento real e segurança do login
+
+- Cada job roda num **subprocesso** do agente: o código do robô é recarregado a
+  cada execução (sem reiniciar o agente), um robô que trava não derruba o
+  agente e as variáveis da automação não vazam. `AGENTE_ISOLAR_ROBOS=false`
+  volta ao modo antigo.
+- **Cancelar** na Lagoa encerra o robô na hora, e o Monitor ganhou o status
+  **Cancelado**, separado de Falha.
+- Sem `ADMIN_SENHA`, a Lagoa gera uma senha forte em `data/admin_inicial.txt`
+  (nunca mais `admin`/`admin`).
+- Rotas POST sem permissão mapeada passam a ser negadas por padrão; a
+  prioridade de item da fila exige `filas.itens_gerir` ou `filas.gerir`.
+- Novo workflow de CI `qualidade` (ruff + pytest em Python 3.11 e 3.12).
+- Commit oficial: [`bfc7e86`](https://github.com/capivara-rpa/capivara/commit/bfc7e86)
+  (`main`; `next` em `ed538e3`).

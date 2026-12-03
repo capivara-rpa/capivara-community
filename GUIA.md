@@ -73,12 +73,12 @@ Você **não precisa** mexer em tudo — só no que for usar. Os campos mais com
 | `LAGOA_URL` | Onde o robô/agente busca dados (assets/filas) | `http://127.0.0.1:8765` |
 | `LAGOA_TOKEN` | Token **global** do agente (vazio = painel aberto em dev) | *(vazio)* |
 | `LAGOA_AUTH` | `true` exige **login** no painel (padrão); `false` só em lab isolado | `true` |
-| `ADMIN_EMAIL` / `ADMIN_SENHA` | Admin criado no 1º start quando `LAGOA_AUTH=true` | `admin@rpa.local` / `admin` |
+| `ADMIN_EMAIL` / `ADMIN_SENHA` | Admin criado no 1º start. Sem `ADMIN_SENHA`, a senha é **gerada** e gravada em `data/admin_inicial.txt` | `admin@rpa.local` / *(gerada)* |
 | `VAULT_CHAVE` | Frase que cifra os segredos (assets) | *(troque!)* |
 | `SEGUNDOS_OFFLINE` | Tempo sem heartbeat até a máquina ficar **offline** | `60` |
 | `LIMITE_JOB_SEGUNDOS` | Tempo até um job gerar **alerta de SLA** | `300` |
 
-> Comece com os padrões. Só em produção troque `ADMIN_SENHA`, defina
+> Comece com os padrões (a senha do admin sai em `data/admin_inicial.txt`). Em produção defina
 > `VAULT_CHAVE` e decida sobre `LAGOA_AUTH`/`LAGOA_TOKEN`.
 
 ---
@@ -370,7 +370,7 @@ o admin no primeiro start:
 ```bash
 # no .env (ajuste antes do 1º start):
 ADMIN_EMAIL=admin@rpa.local
-ADMIN_SENHA=admin        # troque pelo painel depois do 1º login
+ADMIN_SENHA=            # vazio = senha gerada em data/admin_inicial.txt (0600)
 
 # Laboratório isolado, se quiser deixar sem login:
 LAGOA_AUTH=false
@@ -567,7 +567,7 @@ No pacote macOS, `instalar_mac.sh` copia tudo para `~/RPA Brasil`, cria `.env` e
 | **Job fica `pendente` / máquina `offline` mesmo com agente "instalado"** | O agente não está em loop (ex.: rodou com `--uma-vez` e saiu, ou o serviço não carregou). Rode `python scripts/instalar_agente.py --status`; se não estiver ativo, rode de novo o instalador **sem** `--uma-vez`. |
 | **`MAC address`/nome diferente do esperado** | O agente usa `--maquina`; o padrão é o hostname. Use o mesmo nome do cadastro. |
 | **Perdi o token** | Não tem como recuperar (só guardamos o hash). Clique em **Revogar token** e **Gerar token** de novo. |
-| **Login pede senha e não sei qual** | Sem `ADMIN_SENHA` definido, o padrão é `admin@rpa.local` / `admin`. Troque no `.env` e reinicie. |
+| **Login pede senha e não sei qual** | Sem `ADMIN_SENHA`, a senha do 1º start fica em `data/admin_inicial.txt` (no instalador: `~/RPA Brasil/data/`). Se o admin já existia, use a senha que você definiu. |
 | **Painel não abre em outra máquina** | Suba com `HOST_LAGOA=0.0.0.0` e libere a porta no firewall. |
 | **Robô web abre CAPTCHA do Google** | Comum em IP de cloud/sandbox. Use `AMBIENTE=prod` (headless) e/ou outro site de teste. |
 | **Agente empacotado não acha meus fluxos** | Os binários (PyInstaller) não importam fluxos externos (`bot_test`, `.zip`). Rode do **fonte** (`.venv`) para isso. |

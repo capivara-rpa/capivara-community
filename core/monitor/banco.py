@@ -8,8 +8,8 @@ comunidade entender e estender com facilidade.
 - ``passos``: uma linha por ação registrada dentro de uma execução.
 
 Os status seguem os pedidos do projeto: ``iniciado``, ``processando``,
-``erro_sistemico``, ``erro_negocio``, ``erro_critico``, ``finalizado`` e
-``falha``.
+``erro_sistemico``, ``erro_negocio``, ``erro_critico``, ``finalizado``,
+``falha`` e ``cancelado`` (job cancelado na Lagoa durante a execução).
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ STATUS_ERRO_NEGOCIO = "erro_negocio"
 STATUS_ERRO_CRITICO = "erro_critico"
 STATUS_FINALIZADO = "finalizado"
 STATUS_FALHA = "falha"
+STATUS_CANCELADO = "cancelado"
 
 STATUS_VALIDOS: tuple[str, ...] = (
     STATUS_INICIADO,
@@ -43,11 +44,19 @@ STATUS_VALIDOS: tuple[str, ...] = (
     STATUS_ERRO_CRITICO,
     STATUS_FINALIZADO,
     STATUS_FALHA,
+    STATUS_CANCELADO,
 )
 
 # Status que indicam que a execução terminou (usado para preencher o "fim")
 STATUS_ENCERRADO: frozenset[str] = frozenset(
-    {STATUS_FINALIZADO, STATUS_FALHA, STATUS_ERRO_CRITICO, STATUS_ERRO_SISTEMICO, STATUS_ERRO_NEGOCIO}
+    {
+        STATUS_FINALIZADO,
+        STATUS_FALHA,
+        STATUS_ERRO_CRITICO,
+        STATUS_ERRO_SISTEMICO,
+        STATUS_ERRO_NEGOCIO,
+        STATUS_CANCELADO,
+    }
 )
 
 # Rótulo bonito (com acentos) para exibir no painel
@@ -59,6 +68,7 @@ STATUS_ROTULO: dict[str, str] = {
     STATUS_ERRO_CRITICO: "Erro crítico",
     STATUS_FINALIZADO: "Finalizado",
     STATUS_FALHA: "Falha",
+    STATUS_CANCELADO: "Cancelado",
 }
 
 # Cor (hex) de cada status — usada no painel para badges e gráficos
@@ -70,6 +80,7 @@ STATUS_COR: dict[str, str] = {
     STATUS_ERRO_CRITICO: "#A93226",
     STATUS_FINALIZADO: "#1FA463",
     STATUS_FALHA: "#C0392B",
+    STATUS_CANCELADO: "#5B6770",
 }
 
 _ESQUEMA = """

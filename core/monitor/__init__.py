@@ -16,6 +16,7 @@ Uso rápido::
 """
 
 from core.monitor.banco import (
+    STATUS_CANCELADO,
     STATUS_ENCERRADO,
     STATUS_ERRO_CRITICO,
     STATUS_ERRO_NEGOCIO,
@@ -38,6 +39,7 @@ __all__ = [
     "STATUS_ERRO_CRITICO",
     "STATUS_FALHA",
     "STATUS_FINALIZADO",
+    "STATUS_CANCELADO",
     "STATUS_VALIDOS",
     "STATUS_ENCERRADO",
     "iniciar_banco",

@@ -23,6 +23,18 @@ RAIZ_PROJETO = Path(__file__).resolve().parents[2]
 if str(RAIZ_PROJETO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROJETO))
 
+# Separa o nível da mensagem em cada linha de log enviada ao agente, para o
+# trace manter o nível original (ERROR continua ERROR) em vez de virar INFO.
+SEPARADOR_NIVEL = "\x1f"
+
+
+def configurar_saida() -> None:
+    """Emite os logs como ``NIVEL<sep>mensagem`` no stdout (lido pelo agente)."""
+    from loguru import logger
+
+    logger.remove()
+    logger.add(sys.stdout, format="{level.name}" + SEPARADOR_NIVEL + "{message}", level="DEBUG")
+
 
 def _montar_agente(cfg: dict):
     """Cria um agente "proxy" para ``asset``/``credencial``/``cancelado``."""
@@ -62,6 +74,7 @@ def executar(cfg: dict) -> dict:
 
 
 def main() -> int:
+    configurar_saida()
     cfg = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     destino = Path(sys.argv[2])
     resultado = executar(cfg)

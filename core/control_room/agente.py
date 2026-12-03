@@ -35,6 +35,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -53,7 +54,20 @@ from core.control_room import ambiente  # noqa: E402
 from core.logger import configurar_logger  # noqa: E402
 from core.monitor import Monitor  # noqa: E402
 from core.robo import Robo  # noqa: E402
-from settings.parametros import LAGOA_TOKEN, LAGOA_URL, PASTA_ROBOS  # noqa: E402
+from settings.parametros import (  # noqa: E402
+    AGENTE_INTERVALO_CANCELAMENTO,
+    AGENTE_ISOLAR_ROBOS,
+    LAGOA_TOKEN,
+    LAGOA_URL,
+    PASTA_ROBOS,
+)
+
+from core.control_room.executar_robo import SEPARADOR_NIVEL  # noqa: E402
+
+_NIVEIS_LOG = {"TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"}
+
+# Mensagem gravada no job quando o subprocesso do robô é encerrado por cancelamento.
+MENSAGEM_CANCELADO = "Job cancelado na Lagoa; robô encerrado."
 
 
 def resolver_fluxo(caminho: str) -> Callable:
@@ -76,6 +90,8 @@ class Agente:
         capturar_logs: bool = True,
         fila: str | None = None,
         token: str | None = None,
+        isolar_robos: bool | None = None,
+        intervalo_cancelamento: float | None = None,
     ) -> None:
         self.base = control_room.rstrip("/")
         self.maquina = maquina
@@ -84,6 +100,13 @@ class Agente:
         self.capturar_logs = capturar_logs
         self.fila = fila
         self.token = token if token is not None else LAGOA_TOKEN
+        self.isolar_robos = AGENTE_ISOLAR_ROBOS if isolar_robos is None else isolar_robos
+        self._job_foi_cancelado = False
+        self.intervalo_cancelamento = float(
+            intervalo_cancelamento
+            if intervalo_cancelamento is not None
+            else AGENTE_INTERVALO_CANCELAMENTO
+        )
 
     # ------------------------------------------------------------------
     def _cabecalhos(self) -> dict[str, str]:
@@ -247,8 +270,11 @@ class Agente:
         - ``agente``: para ``agente.asset(...)`` e ``agente.item_atual()``;
         - ``item``: o item da fila (dicionário) que está sendo processado.
 
-        Se o robô tiver um ``requirements.txt`` próprio, ele roda num ``.venv``
-        isolado (criado/instalado na hora); senão, roda no ambiente do agente.
+        Cada job roda num **subprocesso** próprio: o código do robô é
+        recarregado a cada execução, uma falha/travamento do robô não derruba
+        o agente, as variáveis de ambiente ficam isoladas e o cancelamento
+        encerra o processo. Se o robô tiver um ``requirements.txt`` próprio, o
+        subprocesso usa o ``.venv`` dele; senão, o Python do agente.
         """
         self._job_atual = job
         try:
@@ -262,6 +288,21 @@ class Agente:
         if not pasta.is_dir():
             return None
         return ambiente.garantir_ambiente(nome, pasta)
+
+    def _interpretador_do_job(self, nome: str) -> Path | None:
+        """Python que vai rodar o robô em subprocesso (ou None = mesmo processo).
+
+        - robô com ``requirements.txt`` → ``.venv`` dele;
+        - senão, com isolamento ligado → o Python do próprio agente;
+        - binário empacotado (PyInstaller) sem ``.venv`` → mesmo processo, pois
+          ``sys.executable`` é o próprio agente, não um interpretador.
+        """
+        python_venv = self._ambiente_do_robo(nome)
+        if python_venv is not None:
+            return python_venv
+        if self.isolar_robos and not getattr(sys, "frozen", False):
+            return Path(sys.executable)
+        return None
 
     def _pythonpath(self) -> str:
         """PYTHONPATH do subprocesso: raiz do projeto + site-packages do agente."""
@@ -307,14 +348,20 @@ class Agente:
                 else:
                     os.environ[chave] = valor
 
-    def _rodar_no_venv(
+    def _rodar_em_subprocesso(
         self,
         job: dict,
-        python_venv: Path,
+        python: Path,
         item: dict | None,
         variaveis: dict[str, str] | None = None,
     ) -> tuple[bool, str]:
-        """Executa o robô num subprocesso usando o ``.venv`` dele."""
+        """Executa o robô num subprocesso com o interpretador ``python``.
+
+        Repassa o stdout do robô para o log (e daí para o trace) e, enquanto
+        ele roda, consulta a Lagoa a cada ``intervalo_cancelamento`` segundos:
+        se o job foi cancelado, encerra o subprocesso (``terminate`` e, se não
+        sair, ``kill``).
+        """
         nome = job["processo_nome"]
         variaveis = variaveis or {}
         config = {
@@ -336,10 +383,10 @@ class Agente:
             config_path = Path(tmp) / "config.json"
             resultado_path = Path(tmp) / "resultado.json"
             config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-            logger.info(f"[ambiente] executando no .venv: {python_venv}")
+            logger.info(f"[ambiente] executando em subprocesso: {python}")
             processo = subprocess.Popen(
                 [
-                    str(python_venv),
+                    str(python),
                     "-m",
                     "core.control_room.executar_robo",
                     str(config_path),
@@ -351,17 +398,60 @@ class Agente:
                 env=amb,
                 cwd=str(RAIZ_PROJETO),
             )
-            if processo.stdout is not None:
-                for linha in processo.stdout:
-                    texto = linha.rstrip("\n")
-                    if texto:
-                        logger.info(texto)
-            codigo = processo.wait()
+            leitor = threading.Thread(
+                target=self._repassar_saida, args=(processo,), daemon=True
+            )
+            leitor.start()
+            cancelado = self._aguardar_processo(processo)
+            leitor.join(timeout=5)
 
+            if cancelado:
+                self._job_foi_cancelado = True
+                logger.warning(f"Job #{job.get('id')} cancelado na Lagoa; robô encerrado.")
+                return False, MENSAGEM_CANCELADO
             if resultado_path.is_file():
                 dados = json.loads(resultado_path.read_text(encoding="utf-8"))
                 return bool(dados.get("sucesso")), str(dados.get("mensagem") or "")
-            return False, f"O robô terminou sem resultado (código {codigo})."
+            return False, f"O robô terminou sem resultado (código {processo.returncode})."
+
+    # Compatibilidade: nome antigo, de quando só robôs com .venv rodavam em subprocesso.
+    _rodar_no_venv = _rodar_em_subprocesso
+
+    @staticmethod
+    def _repassar_saida(processo: subprocess.Popen) -> None:
+        """Lê o stdout do robô linha a linha e manda para o log do agente."""
+        if processo.stdout is None:
+            return
+        for linha in processo.stdout:
+            texto = linha.rstrip("\n")
+            if not texto:
+                continue
+            nivel, separador, mensagem = texto.partition(SEPARADOR_NIVEL)
+            if separador and nivel in _NIVEIS_LOG:
+                logger.log(nivel, mensagem)
+            else:  # linha sem nível (print, traceback): segue como INFO
+                logger.info(texto)
+
+    def _aguardar_processo(self, processo: subprocess.Popen) -> bool:
+        """Espera o subprocesso terminar; devolve True se foi encerrado por cancelamento."""
+        while True:
+            try:
+                processo.wait(timeout=self.intervalo_cancelamento)
+                return False
+            except subprocess.TimeoutExpired:
+                pass
+            if self.cancelado():
+                self._encerrar_processo(processo)
+                return True
+
+    @staticmethod
+    def _encerrar_processo(processo: subprocess.Popen, espera: float = 10.0) -> None:
+        processo.terminate()
+        try:
+            processo.wait(timeout=espera)
+        except subprocess.TimeoutExpired:
+            processo.kill()
+            processo.wait()
 
     def _executar_fluxo(self, job: dict, item: dict | None) -> tuple[int, bool, str]:
         nome = job["processo_nome"]
@@ -373,15 +463,16 @@ class Agente:
 
         sucesso = False
         mensagem = ""
+        self._job_foi_cancelado = False
         variaveis = self._variaveis_do_job(job)
         if variaveis:
             logger.info(
                 f"[ambiente] {len(variaveis)} variável(is) de ambiente aplicada(s) ao job #{job['id']}"
             )
         try:
-            python_venv = self._ambiente_do_robo(nome)
-            if python_venv is not None:
-                sucesso, mensagem = self._rodar_no_venv(job, python_venv, item, variaveis)
+            python = self._interpretador_do_job(nome)
+            if python is not None:
+                sucesso, mensagem = self._rodar_em_subprocesso(job, python, item, variaveis)
             else:
                 funcao = resolver_fluxo(job["fluxo"])
                 if job.get("usa_navegador"):
@@ -395,14 +486,21 @@ class Agente:
             robo.finalizar()
             monitor.parar_captura()
 
-        if sucesso:
+        # Falhou? Pode ter sido cancelamento: encerrado pelo agente (subprocesso)
+        # ou o robô parou sozinho ao ver ``agente.cancelado()`` (mesmo processo).
+        cancelado = not sucesso and (self._job_foi_cancelado or self.cancelado())
+        if cancelado:
+            mensagem = mensagem or MENSAGEM_CANCELADO
+            monitor.cancelado(mensagem)
+        elif sucesso:
             mensagem = mensagem or "Executado com sucesso"
             monitor.finalizar(mensagem)
         else:
             mensagem = mensagem or "Fluxo retornou falha"
             monitor.falha(mensagem)
 
-        logger.success(f"Job #{job['id']} {'concluído' if sucesso else 'falhou'}")
+        situacao = "concluído" if sucesso else ("cancelado" if cancelado else "falhou")
+        logger.success(f"Job #{job['id']} {situacao}")
         return execucao_id, sucesso, mensagem
 
     # ------------------------------------------------------------------

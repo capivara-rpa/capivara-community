@@ -23,6 +23,7 @@ from collections.abc import Callable
 from loguru import logger as _loguru
 
 from core.monitor.banco import (
+    STATUS_CANCELADO,
     STATUS_ERRO_CRITICO,
     STATUS_ERRO_NEGOCIO,
     STATUS_ERRO_SISTEMICO,
@@ -35,6 +36,13 @@ from core.monitor.banco import (
     iniciar_execucao,
     registrar_passo,
 )
+
+# Nível do passo gravado ao encerrar a execução com mensagem
+_NIVEL_DO_ENCERRAMENTO: dict[str, str] = {
+    STATUS_ERRO_CRITICO: "CRITICAL",
+    STATUS_FALHA: "CRITICAL",
+    STATUS_CANCELADO: "WARNING",
+}
 
 
 class Monitor:
@@ -138,7 +146,7 @@ class Monitor:
             registrar_passo(
                 self.execucao_id,
                 mensagem,
-                nivel="CRITICAL" if status in (STATUS_ERRO_CRITICO, STATUS_FALHA) else "INFO",
+                nivel=_NIVEL_DO_ENCERRAMENTO.get(status, "INFO"),
                 status=status,
                 quando=self._relogio(),
             )
@@ -148,6 +156,10 @@ class Monitor:
     def finalizar(self, mensagem: str | None = None) -> Monitor:
         """Marca a execução como finalizada com sucesso."""
         return self._encerrar(STATUS_FINALIZADO, mensagem)
+
+    def cancelado(self, mensagem: str | None = None) -> Monitor:
+        """Marca a execução como cancelada (job cancelado na Lagoa)."""
+        return self._encerrar(STATUS_CANCELADO, mensagem)
 
     def falha(self, mensagem: str | None = None) -> Monitor:
         """Marca a execução como falha (o fluxo retornou erro sem exceção)."""

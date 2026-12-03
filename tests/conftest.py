@@ -16,6 +16,9 @@ os.environ["VAULT_ARQUIVO_CHAVE"] = os.path.join(_DIRETORIO_TMP, "vault.key")
 os.environ["PASTA_ROBOS"] = os.path.join(_DIRETORIO_TMP, "robos")
 os.environ["HEADLESS"] = "true"
 os.environ.setdefault("LAGOA_AUTH", "false")
+# Senha fixa nos testes: sem ela a Lagoa geraria uma senha e gravaria o
+# arquivo admin_inicial.txt na pasta de dados real do projeto.
+os.environ["ADMIN_SENHA"] = "senha-admin-dos-testes"
 os.environ["LICENCA_URL"] = ""
 os.environ["LICENCA_CHAVE"] = ""
 

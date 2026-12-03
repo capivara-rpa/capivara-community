@@ -7,8 +7,11 @@ máquinas, catálogo de processos, criação e despacho de jobs.
 from __future__ import annotations
 
 import json
+import os
 import re
+import secrets
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any
 
 from loguru import logger
@@ -86,6 +89,7 @@ from settings.parametros import (
     ADMIN_EMAIL,
     ADMIN_SENHA,
     LIMITE_JOB_SEGUNDOS,
+    PASTA_DATA,
     RETENCAO_AUDITORIA_DIAS,
     SEGUNDOS_OFFLINE,
     SESSAO_HORAS,
@@ -2456,14 +2460,51 @@ def listar_sessoes() -> list[dict[str, Any]]:
     return sessoes
 
 
+ARQUIVO_SENHA_INICIAL = "admin_inicial.txt"
+
+
+def _gravar_senha_inicial(email: str, senha: str) -> Path:
+    """Grava a senha gerada em ``PASTA_DATA/admin_inicial.txt`` (permissão 0600).
+
+    A senha nunca vai para o log; só o caminho do arquivo.
+    """
+    pasta = Path(PASTA_DATA)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / ARQUIVO_SENHA_INICIAL
+    conteudo = (
+        "Capivara · Lagoa — acesso inicial do administrador\n"
+        f"E-mail: {email}\n"
+        f"Senha:  {senha}\n\n"
+        "Troque a senha no painel (Usuários) e apague este arquivo.\n"
+    )
+    descritor = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
+        arquivo.write(conteudo)
+    os.chmod(destino, 0o600)
+    return destino
+
+
 def garantir_admin_padrao() -> None:
-    """Na primeira execução, cria o admin a partir de ``ADMIN_EMAIL``/``ADMIN_SENHA``."""
+    """Na primeira execução, cria o admin a partir de ``ADMIN_EMAIL``/``ADMIN_SENHA``.
+
+    Sem ``ADMIN_SENHA`` definida, gera uma senha forte aleatória e grava em
+    ``PASTA_DATA/admin_inicial.txt`` — a Lagoa nunca sobe com ``admin``/``admin``.
+    """
     garantir_permissoes_padrao()
     criar_papel(PAPEL_ADMIN, "Acesso total")
     definir_permissoes_papel(PAPEL_ADMIN, list(PERMISSOES_PADRAO))
-    if obter_usuario_por_email(ADMIN_EMAIL) is None:
-        criar_usuario("Administrador", ADMIN_EMAIL, ADMIN_SENHA, papeis=[PAPEL_ADMIN], admin=True)
+    if obter_usuario_por_email(ADMIN_EMAIL) is not None:
+        return
+    senha = ADMIN_SENHA
+    if not senha:
+        senha = secrets.token_urlsafe(12)
+        destino = _gravar_senha_inicial(ADMIN_EMAIL, senha)
+        logger.warning(
+            f"[lagoa] admin criado ({ADMIN_EMAIL}) com senha gerada; veja {destino}"
+        )
+    else:
         logger.info(f"[lagoa] admin padrão criado ({ADMIN_EMAIL})")
+    criar_usuario("Administrador", ADMIN_EMAIL, senha, papeis=[PAPEL_ADMIN], admin=True)
 
 
 # ----------------------------------------------------------------------
