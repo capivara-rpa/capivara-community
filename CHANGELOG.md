@@ -61,3 +61,12 @@ releases estáveis ficam no repositório oficial.
 - Guia: seção "10b. Licença da Lagoa" no `GUIA.md`.
 - Commit oficial: [`085bfb5`](https://github.com/capivara-rpa/capivara/commit/085bfb5)
   (`main`; `next` em `7da6e1f`).
+
+## 2026-12-03 — Ajustes de experiência na Lagoa
+
+- Avisos aparecem como notificações na tela, no lugar das janelas `alert()`.
+- O resumo do topo aparece só na tela de jobs.
+- A lista de SLA mostra 4 itens inteiros e indica quando há mais.
+- Os botões da tela de Usuários ficam alinhados à direita.
+- Commit oficial: [`9cb9761`](https://github.com/capivara-rpa/capivara/commit/9cb9761)
+  (`main`; `next` em `5ca06e3`).

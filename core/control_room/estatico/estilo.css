@@ -1748,7 +1748,8 @@ button.nav-link {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    max-height: 126px;
+    /* exatamente 4 itens (29px + 5px de espaço): nenhum fica cortado ao meio */
+    max-height: 131px;
     overflow: auto;
     padding-right: 2px;
 }
@@ -2121,4 +2122,48 @@ input[type="file"]::file-selector-button {
 input[type="file"]::file-selector-button:hover {
     border-color: rgba(31, 164, 99, 0.5);
     color: var(--primary);
+}
+
+/* Lista de SLA com mais de 4 itens: esmaece a base para indicar que rola */
+.sla-lista.tem-mais {
+    -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
+    mask-image: linear-gradient(to bottom, #000 82%, transparent);
+    padding-bottom: 12px;
+}
+
+/* Cabeçalho das seções (ex.: Usuários): título à esquerda, ações à direita */
+.barra-acoes.cabecalho-secao {
+    justify-content: space-between;
+}
+
+/* Avisos (toasts) no lugar do alert() */
+.avisos {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: min(420px, calc(100vw - 40px));
+}
+.aviso-toast {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-left: 4px solid var(--success);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow), 0 6px 18px rgba(14, 20, 17, 0.12);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-size: 13px;
+    padding: 11px 14px;
+    animation: aviso-entrar 0.2s ease;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.aviso-toast.erro { border-left-color: var(--error); }
+.aviso-toast.aviso { border-left-color: var(--warning); }
+.aviso-toast.saindo { opacity: 0; transform: translateY(6px); }
+@keyframes aviso-entrar {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
 }

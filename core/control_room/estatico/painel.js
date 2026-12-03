@@ -534,7 +534,7 @@ async function criarMaquina(evento) {
         el.formMaquina.reset();
         await baixarInstalador(nome, tags);
     } catch (erro) {
-        alert("Não foi possível cadastrar a máquina: " + erro.message);
+        avisar("Não foi possível cadastrar a máquina: " + erro.message);
     }
 }
 
@@ -567,7 +567,7 @@ async function baixarInstalador(nome, tags) {
         if (el.dialogInstalador && !el.dialogInstalador.open) el.dialogInstalador.showModal();
         carregar();
     } catch (erro) {
-        alert("Não foi possível gerar o instalador: " + erro.message);
+        avisar("Não foi possível gerar o instalador: " + erro.message);
     }
 }
 
@@ -583,7 +583,7 @@ async function editarMaquina(nome) {
         });
         carregar();
     } catch (erro) {
-        alert("Falha ao editar a máquina: " + erro.message);
+        avisar("Falha ao editar a máquina: " + erro.message);
     }
 }
 
@@ -594,7 +594,7 @@ async function removerMaquina(nome) {
         if (estado.tokenNovo && estado.tokenNovo.nome === nome) estado.tokenNovo = null;
         carregar();
     } catch (erro) {
-        alert("Falha ao remover a máquina: " + erro.message);
+        avisar("Falha ao remover a máquina: " + erro.message);
     }
 }
 
@@ -605,7 +605,7 @@ async function emitirToken(nome) {
         renderTokenNovo();
         carregar();
     } catch (erro) {
-        alert("Falha ao gerar o token: " + erro.message);
+        avisar("Falha ao gerar o token: " + erro.message);
     }
 }
 
@@ -616,7 +616,7 @@ async function revogarToken(nome) {
         if (estado.tokenNovo && estado.tokenNovo.nome === nome) estado.tokenNovo = null;
         carregar();
     } catch (erro) {
-        alert("Falha ao revogar o token: " + erro.message);
+        avisar("Falha ao revogar o token: " + erro.message);
     }
 }
 
@@ -837,6 +837,30 @@ const TITULOS = {
     licenca: ["Licença", "Plano da instalação, máquinas e validade"],
 };
 
+// ---------- avisos (no lugar do alert(), que trava a tela) ----------
+function avisar(mensagem, tipo = "erro") {
+    let area = document.getElementById("avisos");
+    if (!area) {
+        area = document.createElement("div");
+        area.id = "avisos";
+        area.className = "avisos";
+        area.setAttribute("role", "status");
+        area.setAttribute("aria-live", "polite");
+        document.body.appendChild(area);
+    }
+    const item = document.createElement("div");
+    item.className = `aviso-toast ${tipo}`;
+    item.textContent = String(mensagem ?? "");
+    item.title = "Clique para fechar";
+    item.addEventListener("click", () => item.remove());
+    area.appendChild(item);
+    const tempo = tipo === "erro" ? 7000 : 4000;
+    setTimeout(() => {
+        item.classList.add("saindo");
+        setTimeout(() => item.remove(), 300);
+    }, tempo);
+}
+
 function trocarAba(aba) {
     estado.aba = aba;
     document.querySelectorAll(".aba").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba));
@@ -844,6 +868,8 @@ function trocarAba(aba) {
     el.filtros.classList.toggle("oculto", aba !== "jobs");
     // o cabeçalho do card só tem os filtros de jobs: fora dessa aba ficaria uma faixa vazia
     el.filtros.closest(".card-cabecalho")?.classList.toggle("oculto", aba !== "jobs");
+    // resumo de máquinas/jobs só na tela principal; nas outras abas só empurrava o conteúdo
+    document.getElementById("resumo")?.classList.toggle("oculto", aba !== "jobs");
     if (el.painelDesempenho) el.painelDesempenho.classList.toggle("oculto", aba !== "jobs");
     if (aba === "agendamentos") aplicarVisaoAgenda();
     document.querySelectorAll(".sidebar-nav .nav-item[data-secao]").forEach((i) =>
@@ -1054,7 +1080,7 @@ async function removerTrigger(id) {
         await enviarJSON(`/api/orq/triggers/${id}/remover`, {});
         carregar();
     } catch (erro) {
-        alert("Falha ao remover agendamento: " + erro.message);
+        avisar("Falha ao remover agendamento: " + erro.message);
     }
 }
 
@@ -1063,7 +1089,7 @@ async function alternarTrigger(id, ativo) {
         await enviarJSON(`/api/orq/triggers/${id}/ativo`, { ativo: !!ativo });
         carregar();
     } catch (erro) {
-        alert("Falha ao atualizar agendamento: " + erro.message);
+        avisar("Falha ao atualizar agendamento: " + erro.message);
     }
 }
 
@@ -1072,7 +1098,7 @@ async function executarTrigger(id) {
         await enviarJSON(`/api/orq/triggers/${id}/executar`, {});
         carregar();
     } catch (erro) {
-        alert("Falha ao executar agendamento: " + erro.message);
+        avisar("Falha ao executar agendamento: " + erro.message);
     }
 }
 
@@ -1085,7 +1111,7 @@ async function criarTrigger(evento) {
     const tipo = el.trTipo.value;
     const dias = diasSelecionados();
     if (!dias.length) {
-        alert("Selecione ao menos um dia da semana.");
+        avisar("Selecione ao menos um dia da semana.");
         return;
     }
     const corpo = {
@@ -1107,7 +1133,7 @@ async function criarTrigger(evento) {
         el.formTrigger.classList.add("oculto");
         carregar();
     } catch (erro) {
-        alert("Falha ao agendar: " + erro.message);
+        avisar("Falha ao agendar: " + erro.message);
     }
 }
 
@@ -1175,7 +1201,7 @@ async function criarCongelamento(evento) {
         dia_semana: tipo === "semanal" ? Number(el.cgDia.value) : null,
     };
     if (!corpo.nome) {
-        alert("Informe um nome para a janela de congelamento.");
+        avisar("Informe um nome para a janela de congelamento.");
         return;
     }
     try {
@@ -1184,7 +1210,7 @@ async function criarCongelamento(evento) {
         el.formCongelamento.classList.add("oculto");
         carregar();
     } catch (erro) {
-        alert("Falha ao criar congelamento: " + erro.message);
+        avisar("Falha ao criar congelamento: " + erro.message);
     }
 }
 
@@ -1193,7 +1219,7 @@ async function alternarCongelamento(id, ativo) {
         await enviarJSON(`/api/orq/congelamentos/${id}/ativo`, { ativo: !!ativo });
         carregar();
     } catch (erro) {
-        alert("Falha ao atualizar congelamento: " + erro.message);
+        avisar("Falha ao atualizar congelamento: " + erro.message);
     }
 }
 
@@ -1203,7 +1229,7 @@ async function removerCongelamento(id) {
         await enviarJSON(`/api/orq/congelamentos/${id}/remover`, {});
         carregar();
     } catch (erro) {
-        alert("Falha ao remover congelamento: " + erro.message);
+        avisar("Falha ao remover congelamento: " + erro.message);
     }
 }
 
@@ -1337,7 +1363,7 @@ async function alternarAutoAtualizar(processoId, ativo) {
         await enviarJSON(`/api/orq/processos/${Number(processoId)}/auto-atualizar`, { ativo });
         carregar();
     } catch (erro) {
-        alert("Falha ao alterar auto-atualização: " + erro.message);
+        avisar("Falha ao alterar auto-atualização: " + erro.message);
     }
 }
 
@@ -1361,7 +1387,7 @@ async function removerAutomacao(nome) {
         await enviarJSON(`/api/orq/automacoes/${encodeURIComponent(nome)}/remover`, {});
         carregar();
     } catch (erro) {
-        alert("Falha ao remover automação: " + erro.message);
+        avisar("Falha ao remover automação: " + erro.message);
     }
 }
 
@@ -1577,11 +1603,13 @@ function renderSla() {
         el.slaTotal.textContent = `${alertas.length} job(s)`;
     }
     if (!alertas.length) {
+        el.listaSla.classList.remove("tem-mais");
         el.listaSla.innerHTML = `<p class="sla-vazio">Nenhum job acima do tempo limite.</p>`;
         return;
     }
     const rotulos = estado.sla?.rotulos || {};
     const cores = estado.sla?.cores || {};
+    el.listaSla.classList.toggle("tem-mais", alertas.length > 4);
     el.listaSla.innerHTML = alertas.map((a) => {
         const rotulo = rotulos[a.alerta] || "Atenção";
         const cor = cores[a.alerta] || "#C0392B";
@@ -1620,7 +1648,7 @@ async function criarUsuario(evento) {
         el.dialogUsuario?.close();
         carregar();
     } catch (erro) {
-        alert("Falha ao criar usuário: " + erro.message);
+        avisar("Falha ao criar usuário: " + erro.message);
     }
 }
 
@@ -1652,7 +1680,7 @@ async function salvarAcesso(evento) {
         el.dialogAcesso?.close();
         carregar();
     } catch (erro) {
-        alert("Falha ao salvar acesso: " + erro.message);
+        avisar("Falha ao salvar acesso: " + erro.message);
     }
 }
 
@@ -1662,7 +1690,7 @@ async function removerUsuario(id) {
         await enviarJSON(`/api/orq/usuarios/${id}/acao`, { acao: "remover", ator: "painel" });
         carregar();
     } catch (erro) {
-        alert("Falha ao remover: " + erro.message);
+        avisar("Falha ao remover: " + erro.message);
     }
 }
 
@@ -1671,7 +1699,7 @@ async function alternarAtivo(id, ativo) {
         await enviarJSON(`/api/orq/usuarios/${id}/acao`, { acao: "ativo", ativo: !!ativo, ator: "painel" });
         carregar();
     } catch (erro) {
-        alert("Falha ao alterar: " + erro.message);
+        avisar("Falha ao alterar: " + erro.message);
     }
 }
 
@@ -1721,7 +1749,7 @@ async function salvarPapel(evento) {
         el.dialogPapel?.close();
         carregar();
     } catch (erro) {
-        alert("Falha ao salvar perfil: " + erro.message);
+        avisar("Falha ao salvar perfil: " + erro.message);
     }
 }
 
@@ -1730,7 +1758,7 @@ async function alternarFila(id, ativo) {
         await enviarJSON(`/api/orq/filas/${id}/acao`, { acao: "ativo", ativo: !!ativo, ator: "painel" });
         carregar();
     } catch (erro) {
-        alert("Falha ao alterar fila: " + erro.message);
+        avisar("Falha ao alterar fila: " + erro.message);
     }
 }
 
@@ -1739,7 +1767,7 @@ async function removerAsset(id) {
         await enviarJSON(`/api/orq/assets/${id}/remover`, { ator: "painel" });
         carregar();
     } catch (erro) {
-        alert("Falha ao remover asset: " + erro.message);
+        avisar("Falha ao remover asset: " + erro.message);
     }
 }
 
@@ -1753,7 +1781,7 @@ async function rotacionarAsset(nome) {
         });
         carregar();
     } catch (erro) {
-        alert("Falha ao rotacionar: " + erro.message);
+        avisar("Falha ao rotacionar: " + erro.message);
     }
 }
 
@@ -1772,7 +1800,7 @@ async function criarAsset(evento) {
         el.formAsset.reset();
         carregar();
     } catch (erro) {
-        alert("Falha ao salvar asset: " + erro.message);
+        avisar("Falha ao salvar asset: " + erro.message);
     }
 }
 
@@ -1878,7 +1906,7 @@ async function salvarProcessosFila(evento) {
         await enviarJSON(`/api/orq/filas/${estado.filaSelecionada}/processos`, { processos });
         carregar();
     } catch (erro) {
-        alert("Falha ao salvar executores: " + erro.message);
+        avisar("Falha ao salvar executores: " + erro.message);
     }
 }
 
@@ -1887,7 +1915,7 @@ async function definirPrioridadeItem(itemId, valor) {
         await enviarJSON(`/api/orq/itens/${itemId}/prioridade`, { prioridade: Number(valor) || 0 });
         carregar();
     } catch (erro) {
-        alert("Falha ao definir prioridade: " + erro.message);
+        avisar("Falha ao definir prioridade: " + erro.message);
     }
 }
 
@@ -1904,7 +1932,7 @@ async function criarFila(evento) {
         el.fiProcesso.value = "";
         carregar();
     } catch (erro) {
-        alert("Falha ao criar fila: " + erro.message);
+        avisar("Falha ao criar fila: " + erro.message);
     }
 }
 
@@ -1915,7 +1943,7 @@ async function adicionarItens(evento) {
     try {
         itens = JSON.parse(texto);
     } catch (e) {
-        alert("JSON inválido no campo de itens.");
+        avisar("JSON inválido no campo de itens.");
         return;
     }
     if (!Array.isArray(itens)) itens = [itens];
@@ -1929,7 +1957,7 @@ async function adicionarItens(evento) {
         el.fiItensJson.value = "";
         carregar();
     } catch (erro) {
-        alert("Falha ao adicionar itens: " + erro.message);
+        avisar("Falha ao adicionar itens: " + erro.message);
     }
 }
 
@@ -1940,7 +1968,7 @@ async function removerFila(id) {
         estado.filaSelecionada = null;
         carregar();
     } catch (erro) {
-        alert("Falha ao remover fila: " + erro.message);
+        avisar("Falha ao remover fila: " + erro.message);
     }
 }
 
@@ -2206,7 +2234,7 @@ async function abrirPdd(id) {
         el.pddTexto.textContent = dados.markdown || "";
         el.dialogPdd.showModal();
     } catch (erro) {
-        alert("Não foi possível abrir o PDD: " + erro.message);
+        avisar("Não foi possível abrir o PDD: " + erro.message);
     }
 }
 
@@ -2217,7 +2245,7 @@ async function removerFluxo(id) {
         if (String(estado.fluxoEditando) === String(id)) cancelarFluxo();
         carregar();
     } catch (erro) {
-        alert("Falha ao remover: " + erro.message);
+        avisar("Falha ao remover: " + erro.message);
     }
 }
 
@@ -2274,7 +2302,7 @@ async function dispararJob(evento) {
         el.modal.close();
         carregar();
     } catch (erro) {
-        alert("Não foi possível disparar o job: " + erro.message);
+        avisar("Não foi possível disparar o job: " + erro.message);
     }
 }
 
@@ -2283,7 +2311,7 @@ async function cancelarJob(id) {
         await enviarJSON(`/api/orq/jobs/${id}/cancelar`, {});
         carregar();
     } catch (erro) {
-        alert("Falha ao cancelar: " + erro.message);
+        avisar("Falha ao cancelar: " + erro.message);
     }
 }
 
