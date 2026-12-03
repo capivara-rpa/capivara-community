@@ -201,6 +201,9 @@ LICENCA_URL = os.getenv("LICENCA_URL", "").strip().rstrip("/")
 
 # Chave de licença informada pelo cliente (planos pagos). O plano Free não exige.
 LICENCA_CHAVE = os.getenv("LICENCA_CHAVE", "").strip()
+# Chave pública (Ed25519, base64) que confere os tokens do servidor de licenças.
+# Vazio = chave oficial da Capivara embutida em core/control_room/licenca_token.py.
+LICENCA_CHAVE_PUBLICA = os.getenv("LICENCA_CHAVE_PUBLICA", "").strip()
 
 # De quanto em quanto tempo a Lagoa revalida a licença com o servidor central.
 LICENCA_INTERVALO_HORAS = max(1, _como_int(os.getenv("LICENCA_INTERVALO_HORAS"), 24))

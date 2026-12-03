@@ -15,14 +15,16 @@ from datetime import datetime, timedelta
 
 from loguru import logger
 
-from core.control_room import licenca, servico
+from core.control_room import servico
 from core.control_room.banco import (
     JOB_CONCLUIDO,
     JOB_FALHOU,
     apagar_tudo,
     conectar,
     iniciar_banco,
+    obter_maquina_por_nome,
 )
+from core.monitor.banco import agora_iso
 
 
 def _quando(minutos_atras: float) -> str:
@@ -52,17 +54,31 @@ def _job_historico(
         )
 
 
+def _maquina_demo(nome: str, tags: str, info: str) -> dict:
+    """Máquina de demonstração (sem passar pelo limite do plano)."""
+    momento = agora_iso()
+    with conectar() as conexao:
+        conexao.execute(
+            """
+            INSERT INTO maquinas (nome, status, tags, info, ultima_atividade, criado_em)
+            VALUES (?, 'online', ?, ?, ?, ?)
+            """,
+            (nome, tags, info, momento, momento),
+        )
+    return obter_maquina_por_nome(nome) or {}
+
+
 def popular(reimprimir: bool = True) -> None:
     """Recria a Lagoa com máquinas, processos e jobs de exemplo."""
     iniciar_banco()
     apagar_tudo()
-    # Os dados de exemplo usam mais de uma máquina; libera o limite local.
-    licenca.aplicar_resposta({"plano": "premium", "tenant": "exemplo"})
     servico.garantir_processos_exemplo()
 
-    m1 = servico.registrar_maquina("maquina-01", tags="financeiro,sp", info="Windows Server 2022")
-    m2 = servico.registrar_maquina("maquina-02", tags="rh,sp", info="Ubuntu 24.04")
-    m3 = servico.registrar_maquina("maquina-03", tags="dados", info="VM no Docker")
+    # Inventário de demonstração (3 máquinas, acima do Free): entra direto no
+    # banco para ilustrar o painel — numa Lagoa real o limite vale pela licença.
+    m1 = _maquina_demo("maquina-01", tags="financeiro,sp", info="Windows Server 2022")
+    m2 = _maquina_demo("maquina-02", tags="rh,sp", info="Ubuntu 24.04")
+    m3 = _maquina_demo("maquina-03", tags="dados", info="VM no Docker")
 
     p_web = _processo_id("Google — Busca (web)")
     p_dados = _processo_id("Dados — Tratar planilha")

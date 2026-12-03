@@ -22,6 +22,12 @@ os.environ["ADMIN_SENHA"] = "senha-admin-dos-testes"
 os.environ["LICENCA_URL"] = ""
 os.environ["LICENCA_CHAVE"] = ""
 
+# Chave pública de teste: as licenças da suíte são assinadas por apoio_licenca
+# (no lugar do servidor central). Precisa estar no ambiente antes do core.
+import apoio_licenca  # noqa: E402
+
+os.environ["LICENCA_CHAVE_PUBLICA"] = apoio_licenca.CHAVE_PUBLICA_B64
+
 import pytest  # noqa: E402
 
 
@@ -38,5 +44,5 @@ def bancos_limpos():
     banco_mon.apagar_tudo()
     # Por padrão os testes rodam com máquinas ilimitadas; testes de licença
     # chamam ``licenca.definir_chave("")`` para voltar ao Free.
-    licenca.aplicar_resposta({"plano": "premium", "tenant": "testes"})
+    licenca.aplicar_resposta(apoio_licenca.resposta("business"))
     yield

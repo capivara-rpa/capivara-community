@@ -11,7 +11,11 @@ Regras principais:
 - se o servidor central ficar indisponível, o último cache vale por
   ``LICENCA_GRACE_DIAS`` dias; depois a Lagoa volta ao Free;
 - o limite de máquinas é aplicado no cadastro/registro de máquinas
-  (:func:`pode_cadastrar_maquina`).
+  (:func:`pode_cadastrar_maquina`);
+- **plano pago só vale com token assinado** (Ed25519) pelo servidor central
+  (:mod:`core.control_room.licenca_token`). O token é reconferido a cada
+  avaliação: editar o banco local devolve a Lagoa ao Free. O token traz
+  ``valido_ate`` (24h + tolerância); sem contato depois disso, Free.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from urllib import error, request
 
 from loguru import logger
 
-from core.control_room import banco
+from core.control_room import banco, licenca_token
 from core.monitor.banco import agora_iso
 from settings.parametros import (
     LICENCA_CHAVE,
@@ -39,22 +43,25 @@ from settings.parametros import (
 PLANO_FREE = "free"
 PLANO_STARTER = "starter"
 PLANO_PRO = "pro"
-PLANO_PREMIUM = "premium"
+PLANO_BUSINESS = "business"
+PLANO_PREMIUM = PLANO_BUSINESS  # nome antigo do plano ilimitado
 
-# None = máquinas ilimitadas.
+# Limite de máquinas por plano (None = ilimitado). Free é o padrão sem licença.
 PLANOS: dict[str, int | None] = {
     PLANO_FREE: 1,
     PLANO_STARTER: 2,
-    PLANO_PRO: 5,
-    PLANO_PREMIUM: None,
+    PLANO_PRO: 10,
+    PLANO_BUSINESS: None,
 }
 
 PLANO_ROTULO: dict[str, str] = {
     PLANO_FREE: "Free",
     PLANO_STARTER: "Starter",
     PLANO_PRO: "Pro",
-    PLANO_PREMIUM: "Premium",
+    PLANO_BUSINESS: "Business",
 }
+
+_APELIDOS = {"premium": PLANO_BUSINESS}
 
 _FORMATO = "%Y-%m-%d %H:%M:%S.%f"
 _TENTATIVA_HORAS = 1.0
@@ -92,6 +99,15 @@ def _ainda_vale(texto: str | None) -> bool:
     return momento is not None and _agora() < momento
 
 
+def _expirou(texto: str | None) -> bool:
+    """Validade da licença: uma data pura (AAAA-MM-DD) vale até o fim do dia."""
+    if not texto:
+        return False
+    if len(str(texto).strip()) <= 10:
+        return _agora().strftime("%Y-%m-%d") > str(texto).strip()
+    return not _ainda_vale(texto)
+
+
 # ----------------------------------------------------------------------
 # Registro local
 # ----------------------------------------------------------------------
@@ -117,6 +133,7 @@ def instalacao_id() -> str:
 
 def normalizar_plano(plano: str | None) -> str:
     nome = (plano or "").strip().lower()
+    nome = _APELIDOS.get(nome, nome)
     return nome if nome in PLANOS else PLANO_FREE
 
 
@@ -131,17 +148,38 @@ def _normalizar_limite(plano: str, limite: Any) -> int | None:
         return PLANOS.get(plano)
 
 
+def _payload_valido(token: str | None, instalacao: str | None) -> dict[str, Any] | None:
+    """Payload do token se a assinatura conferir e for desta instalação."""
+    payload = licenca_token.ler(token)
+    if payload is None or payload.get("v") != 1:
+        return None
+    if instalacao and payload.get("inst") != instalacao:
+        return None
+    return payload
+
+
 def aplicar_resposta(dados: dict[str, Any]) -> dict[str, Any]:
-    """Grava a resposta do servidor central como cache local válido."""
-    _garantir()
-    plano = normalizar_plano(dados.get("plano"))
-    limite = _normalizar_limite(plano, dados.get("limite_maquinas", dados.get("limite")))
+    """Grava a resposta do servidor central como cache local.
+
+    Só o **token assinado** importa: plano, limite, validade e cliente saem do
+    payload, nunca dos campos soltos do JSON. Token inválido ou de outra
+    instalação levanta ``ValueError``.
+    """
+    linha = _garantir()
+    token = dados.get("token")
+    payload = _payload_valido(token, linha.get("instalacao_id"))
+    if payload is None:
+        raise ValueError("resposta do servidor de licenças sem assinatura válida")
+    plano = normalizar_plano(payload.get("plano"))
+    limite = _normalizar_limite(plano, payload.get("limite"))
     agora = _agora()
     agora_texto = agora.strftime(_FORMATO)[:-3]
-    grace = (agora + timedelta(days=LICENCA_GRACE_DIAS)).strftime(_FORMATO)[:-3]
-    expira = dados.get("expira_em") or dados.get("expira")
-    token = dados.get("token")
-    tenant = dados.get("tenant") or dados.get("cliente")
+    # tolerância sem contato: a do token assinado (servidor) prevalece
+    grace = payload.get("valido_ate") or (
+        agora + timedelta(days=LICENCA_GRACE_DIAS)
+    ).strftime(_FORMATO)[:-3]
+    expira = payload.get("expira_em")
+    tenant = payload.get("tenant")
     return banco.atualizar_licenca(
         {
             "plano": plano,
@@ -157,14 +195,30 @@ def aplicar_resposta(dados: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _liberar_no_servidor(linha: dict[str, Any]) -> None:
+    """Avisa o servidor que esta Lagoa largou a licença (libera a vaga)."""
+    token = linha.get("token")
+    if not LICENCA_URL or not token or not _payload_valido(token, linha.get("instalacao_id")):
+        return
+    try:
+        _post_json(
+            f"{LICENCA_URL}/desativar", {"instalacao_id": linha.get("instalacao_id")}, token=token
+        )
+        logger.info("[licenca] licença liberada no servidor central")
+    except Exception as erro:  # noqa: BLE001 — melhor esforço; o painel também desativa
+        logger.warning(f"[licenca] não foi possível liberar a licença no servidor: {erro}")
+
+
 def definir_chave(chave: str) -> dict[str, Any]:
     """Troca (ou remove) a chave de licença.
 
     Enquanto a nova chave não for validada no servidor, a Lagoa fica no Free.
-    Enviar chave vazia remove a licença atual.
+    Enviar chave vazia remove a licença atual e libera a vaga no servidor.
     """
     texto = (chave or "").strip()
-    _garantir()
+    linha = _garantir()
+    if linha.get("token") and texto != (linha.get("chave") or ""):
+        _liberar_no_servidor(linha)
     return banco.atualizar_licenca(
         {
             "plano": PLANO_FREE,
@@ -194,9 +248,32 @@ def _avaliar(linha: dict[str, Any]) -> dict[str, Any]:
     contratado = normalizar_plano(linha.get("plano"))
     efetivo = contratado
     motivo: str | None = None
+    payload: dict[str, Any] | None = None
 
     if contratado != PLANO_FREE:
-        if linha.get("expira_em") and not _ainda_vale(linha.get("expira_em")):
+        # O plano pago só vale com o token assinado desta instalação; os campos
+        # do banco são só cache (editar não adianta: o token é a fonte).
+        payload = _payload_valido(linha.get("token"), linha.get("instalacao_id"))
+        if payload is None:
+            contratado = efetivo = PLANO_FREE
+            motivo = "Licença local inválida (assinatura não confere); a Lagoa está no plano Free."
+        else:
+            contratado = efetivo = normalizar_plano(payload.get("plano"))
+            linha = {
+                **linha,
+                "limite_maquinas": _normalizar_limite(efetivo, payload.get("limite")),
+                "expira_em": payload.get("expira_em"),
+                "tenant": payload.get("tenant"),
+            }
+
+    if contratado != PLANO_FREE and payload is not None:
+        if payload.get("valido_ate") and not _ainda_vale(payload.get("valido_ate")):
+            efetivo = PLANO_FREE
+            motivo = (
+                "Sem contato com o servidor de licenças desde "
+                f"{payload.get('emitido_em')}; a Lagoa voltou ao plano Free."
+            )
+        elif _expirou(linha.get("expira_em")):
             efetivo = PLANO_FREE
             motivo = "Licença expirada; a Lagoa voltou ao plano Free."
         elif linha.get("ultimo_erro") and not _ainda_vale(linha.get("grace_ate")):
@@ -342,11 +419,20 @@ def verificar(force: bool = False) -> dict[str, Any]:
         _registrar_erro(f"Sem contato com o servidor de licenças: {erro}")
         return _avaliar(banco.obter_licenca() or linha)
 
-    atualizada = aplicar_resposta(resposta)
+    try:
+        atualizada = aplicar_resposta(resposta)
+    except ValueError as erro:
+        logger.warning(f"[licenca] {erro}")
+        _registrar_erro(f"Resposta inválida do servidor de licenças: {erro}")
+        return _avaliar(banco.obter_licenca() or linha)
     avaliado = _avaliar(atualizada)
+    if resposta.get("motivo") and avaliado["plano"] == PLANO_FREE:
+        logger.warning(f"[licenca] {resposta['motivo']}")
     logger.info(
         f"[licenca] plano {avaliado['plano_rotulo']} "
-        f"({avaliado['maquinas_usadas']}/{avaliado['limite_maquinas']} máquinas)"
+        f"({avaliado['maquinas_usadas']}/"
+        f"{avaliado['limite_maquinas'] if avaliado['limite_maquinas'] is not None else 'ilimitadas'}"
+        " máquinas)"
     )
     return avaliado
 

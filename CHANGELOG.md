@@ -46,3 +46,18 @@ releases estáveis ficam no repositório oficial.
   remover agendamento.
 - Commit oficial: [`4734c54`](https://github.com/capivara-rpa/capivara/commit/4734c54)
   (`main`; `next` em `cdc9739`).
+
+## 2026-12-03 — Licença da Lagoa com token assinado
+
+- Planos: **Free** (1 máquina, para sempre), **Starter** (2), **Pro** (10) e
+  **Business** (ilimitado). `premium` continua aceito como apelido de Business.
+- Plano pago só vale com um token **assinado (Ed25519)** pelo servidor de
+  licenças da Capivara e emitido para aquela instalação. Editar o banco local
+  não libera máquinas.
+- Sem contato com o servidor por 8 dias, a Lagoa volta ao Free. Remover a
+  chave libera a vaga para outra instalação.
+- O limite só bloqueia o **cadastro de máquina nova**; máquinas já cadastradas
+  continuam funcionando.
+- Guia: seção "10b. Licença da Lagoa" no `GUIA.md`.
+- Commit oficial: [`085bfb5`](https://github.com/capivara-rpa/capivara/commit/085bfb5)
+  (`main`; `next` em `7da6e1f`).

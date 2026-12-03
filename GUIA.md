@@ -534,6 +534,40 @@ nova. Se o robô mudou dependências, atualize o `requirements.txt` e o `.venv`.
 
 ---
 
+## 10b. Licença da Lagoa (planos)
+
+Sem configurar nada, a Lagoa roda no plano **Free**: **1 máquina**, para
+sempre, sem precisar de internet. Para mais máquinas, contrate um plano com o
+time Capivara — você recebe uma **chave** (`CAPI-XXXX-XXXX-XXXX-XXXX`).
+
+| Plano | Máquinas |
+|---|---|
+| Free | 1 |
+| Starter | 2 |
+| Pro | 10 |
+| Business | ilimitadas |
+
+**Ativar:** no `.env` da Lagoa, aponte o servidor de licenças e reinicie; depois
+informe a chave em **Licença** (ou já deixe em `LICENCA_CHAVE`):
+
+```bash
+LICENCA_URL=https://<servidor-de-licencas>   # informado pelo time Capivara
+LICENCA_CHAVE=CAPI-XXXX-XXXX-XXXX-XXXX        # opcional: ativa sozinha no start
+```
+
+Como funciona:
+
+- A Lagoa ativa a chave uma vez e recebe um **token assinado** com o plano. Ela
+  confere essa assinatura sempre — editar o banco local não muda o plano.
+- A cada 24 h ela revalida. Se o servidor ficar fora do ar, o plano continua
+  valendo por até **7 dias**; depois disso volta ao Free até reconectar.
+- Upgrade, renovação ou revogação feitos pelo time Capivara chegam na próxima
+  verificação (ou na hora, em **Licença → Verificar agora**).
+- Cada chave vale para **uma** Lagoa. Para trocar de servidor, clique em
+  **Remover** na Lagoa antiga (libera a chave) e ative na nova.
+- Se o plano não cobrir mais máquinas, só o **cadastro de máquina nova** é
+  bloqueado: as máquinas já cadastradas e os jobs em andamento seguem normais.
+
 ## 11. Rodar sem Python (instaladores)
 
 Para uma máquina **sem Python**, gere binários com **PyInstaller**:
