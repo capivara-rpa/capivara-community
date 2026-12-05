@@ -29,7 +29,17 @@ from urllib.parse import unquote, urlparse
 from loguru import logger
 
 from core.control_room import instalador as instalador_agente
-from core.control_room import licenca, servico
+from core.control_room import (
+    anexos,
+    aprovacoes,
+    cofre_externo,
+    comandos,
+    integracoes,
+    licenca,
+    publicacao,
+    roi,
+    servico,
+)
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -66,7 +76,7 @@ def _rota_de_agente(metodo: str, rota: str) -> bool:
     chamam — registrar/buscar job, reportar execução, ler assets — pedem token.
     """
     if metodo == "GET":
-        if rota.startswith("/api/orq/credenciais/"):
+        if rota.startswith(("/api/orq/credenciais/", "/api/orq/agente/")):
             return True
         if rota.startswith("/api/orq/assets/"):
             return not rota.endswith(("/versoes", "/auditoria"))
@@ -75,7 +85,7 @@ def _rota_de_agente(metodo: str, rota: str) -> bool:
         return False
     if rota.startswith("/api/orq/agente/"):
         return True
-    if rota.startswith("/api/orq/jobs/") and rota.endswith(("/execucao", "/concluir")):
+    if rota.startswith("/api/orq/jobs/") and rota.endswith(("/execucao", "/concluir", "/anexo")):
         return True
     if rota.startswith("/api/orq/itens/") and rota.endswith(("/resultado", "/abandonar")):
         return True
@@ -123,6 +133,11 @@ _PREFIXOS_SENSIVEIS = (
     "/api/orq/papeis",
     "/api/orq/permissoes",
     "/api/orq/licenca",
+    "/api/orq/integracoes",
+    "/api/orq/anexos",
+    "/api/orq/aprovacoes",
+    "/api/orq/roi",
+    "/api/orq/comandos",
 )
 
 
@@ -149,6 +164,7 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     # (prefixo, sufixo obrigatório ou None, permissão)
     ("/api/orq/pacotes", None, "pacotes.instalar"),
     ("/api/orq/automacoes", None, "pacotes.instalar"),
+    ("/api/orq/captura", None, "pacotes.instalar"),
     ("/api/orq/processos", None, "pacotes.instalar"),
     ("/api/orq/jobs/", "/cancelar", "jobs.cancelar"),
     ("/api/orq/jobs", None, "jobs.disparar"),
@@ -166,6 +182,13 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     ("/api/orq/triggers", None, "triggers.gerir"),
     ("/api/orq/congelamentos", None, "triggers.gerir"),
     ("/api/orq/fluxos", None, "pdd.gerir"),
+    ("/api/orq/avisos", None, "integracoes.gerir"),
+    ("/api/orq/gatilhos", None, "integracoes.gerir"),
+    ("/api/orq/tokens-api", None, "integracoes.gerir"),
+    ("/api/orq/aprovacoes", None, "aprovacoes.decidir"),
+    ("/api/orq/roi/config", None, ("processos.gerir", "sistema.configurar")),
+    ("/api/orq/roi", None, "relatorios.ver"),
+    ("/api/orq/comandos", None, "maquinas.gerir"),
 )
 
 # POST administrativo sem regra explícita: exige a permissão mais restrita
@@ -238,7 +261,13 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 return True
             self._json(401, {"erro": "Token de agente ausente ou inválido."})
             return False
+        self._chave_api = None
         if _exige_sessao(metodo, rota):
+            chave = integracoes.validar_token_api(_token_do_pedido(self.headers))
+            permissao = _permissao_da_rota(metodo, rota)
+            if chave and isinstance(permissao, str) and permissao in chave["permissoes"]:
+                self._chave_api = chave
+                return True
             sessao = self._sessao_atual()
             if sessao is None:
                 self._json(401, {"erro": "Faça login para continuar."})
@@ -344,6 +373,61 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(200, {"sessoes": servico.listar_sessoes()})
         elif rota == "/api/orq/maquinas":
             self._json(200, {"maquinas": servico.listar_maquinas()})
+        elif rota.startswith("/api/orq/anexos/"):
+            pedaco = rota.rsplit("/", 1)[-1]
+            arquivo = anexos.obter_arquivo(int(pedaco)) if pedaco.isdigit() else None
+            if arquivo is None:
+                self._json(404, {"erro": "Anexo não encontrado."})
+            else:
+                self._responder(200, arquivo[0], arquivo[1])
+        elif rota == "/api/orq/integracoes":
+            self._json(200, integracoes.resumo_integracoes())
+        elif rota == "/api/orq/aprovacoes":
+            self._json(200, aprovacoes.listar())
+        elif rota.startswith("/api/orq/comandos/") and rota.endswith("/imagem"):
+            pedaco = rota.split("/")[4]
+            conteudo = comandos.imagem(int(pedaco)) if pedaco.isdigit() else None
+            if conteudo is None:
+                self._json(404, {"erro": "Imagem não encontrada."})
+            else:
+                self._responder(200, conteudo, "image/png")
+        elif rota.startswith("/api/orq/maquinas/") and rota.endswith("/comandos"):
+            nome = unquote(rota[len("/api/orq/maquinas/"):-len("/comandos")])
+            try:
+                self._json(200, {"comandos": comandos.listar(nome), "versao_lagoa": comandos.versao_da_lagoa()})
+            except KeyError:
+                self._json(404, {"erro": "Máquina não encontrada."})
+        elif rota.startswith("/api/orq/processos/") and rota.endswith("/versoes"):
+            pedaco = rota[len("/api/orq/processos/"):-len("/versoes")]
+            dados = publicacao.detalhes(int(pedaco)) if pedaco.isdigit() else None
+            if dados is None:
+                self._json(404, {"erro": "Automação não encontrada."})
+            else:
+                self._json(200, dados)
+        elif rota == "/api/orq/roi":
+            dias = self._inteiro(self._primeiro(query, "dias")) or 30
+            self._json(200, roi.calcular(dias))
+        elif rota.startswith("/api/orq/agente/"):
+            # /api/orq/agente/<maquina>/aprovacoes/<id>  (o robô consulta a decisão)
+            partes = rota.strip("/").split("/")
+            if len(partes) == 6 and partes[4] == "pacotes" and partes[5].isdigit():
+                conteudo = publicacao.arquivo_publicado(int(partes[5]))
+                if conteudo is None:
+                    self._json(404, {"erro": "Robô sem versão publicada."})
+                else:
+                    self._responder(200, conteudo, "application/zip")
+            elif len(partes) == 5 and partes[4] == "comandos":
+                self._json(200, {"comandos": comandos.entregar(unquote(partes[3]))})
+            elif len(partes) == 5 and partes[4] == "atualizacao":
+                self._responder(200, comandos.pacote_de_atualizacao(), "application/zip")
+            elif len(partes) == 6 and partes[4] == "aprovacoes" and partes[5].isdigit():
+                aprovacao = aprovacoes.obter(int(partes[5]))
+                if aprovacao is None:
+                    self._json(404, {"erro": "Aprovação não encontrada."})
+                else:
+                    self._json(200, {"aprovacao": aprovacao})
+            else:
+                self._json(404, {"erro": "Rota não encontrada."})
         elif rota == "/api/orq/alertas":
             self._json(200, {"alertas": servico.listar_alertas()})
         elif rota == "/api/orq/jobs":
@@ -423,7 +507,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
 
     def _obter_asset(self, rota: str, query: dict[str, list[str]] | None = None) -> None:
         nome = unquote(rota[len("/api/orq/assets/"):])
-        asset = servico.obter_asset(nome, auditar=True, **self._contexto(query))
+        try:
+            asset = servico.obter_asset(nome, auditar=True, **self._contexto(query))
+        except cofre_externo.ErroCofreExterno as erro:
+            self._json(502, {"erro": f"Cofre externo: {erro}"})
+            return
         if asset is None:
             self._json(404, {"erro": "Asset não encontrado."})
         else:
@@ -431,7 +519,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
 
     def _obter_credencial(self, rota: str, query: dict[str, list[str]] | None = None) -> None:
         nome = unquote(rota[len("/api/orq/credenciais/"):])
-        credencial = servico.obter_credencial(nome, **self._contexto(query))
+        try:
+            credencial = servico.obter_credencial(nome, **self._contexto(query))
+        except cofre_externo.ErroCofreExterno as erro:
+            self._json(502, {"erro": f"Cofre externo: {erro}"})
+            return
         if credencial is None:
             self._json(404, {"erro": "Credencial não encontrada."})
         else:
@@ -473,7 +565,7 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if job is None:
             self._json(404, {"erro": "Job não encontrado."})
         else:
-            self._json(200, {"job": job})
+            self._json(200, {"job": job, "anexos": anexos.listar_anexos(int(pedaco))})
 
     def _obter_fluxo(self, rota: str, query: dict[str, list[str]] | None = None) -> None:
         partes = rota.strip("/").split("/")  # api / orq / fluxos / <id> [/ pdd]
@@ -530,6 +622,14 @@ class ManipuladorControlRoom(ManipuladorPainel):
             return
         if not parse.path.startswith("/api/orq/"):
             self._json(404, {"erro": "Rota não encontrada."})
+            return
+        if parse.path.startswith("/api/orq/webhooks/"):
+            # Público: quem conhece o token da URL dispara o gatilho (o token é o segredo).
+            job = integracoes.disparar_webhook(parse.path.rsplit("/", 1)[-1], self._ler_corpo())
+            if job is None:
+                self._json(404, {"erro": "Gatilho não encontrado ou pausado."})
+            else:
+                self._json(202, {"ok": True, "job_id": job.get("id")})
             return
         if not self._autorizado("POST", parse.path):
             return
@@ -637,6 +737,24 @@ class ManipuladorControlRoom(ManipuladorPainel):
         # /api/orq/jobs
         elif partes == ["api", "orq", "jobs"]:
             self._criar_job(corpo)
+        # /api/orq/avisos, /tokens-api, /gatilhos  (+ /<id>/<acao>)
+        elif partes[:3] in (["api", "orq", "avisos"], ["api", "orq", "tokens-api"],
+                            ["api", "orq", "gatilhos"]):
+            self._atender_integracoes(partes[2], partes[3:], corpo)
+        # /api/orq/captura/<gerar|zip|instalar>  (robô a partir da Capivara Captura)
+        elif len(partes) == 4 and partes[:3] == ["api", "orq", "captura"]:
+            self._robo_da_captura(partes[3], corpo)
+        # /api/orq/roi/config  (custo/hora e minutos manuais por automação)
+        elif partes == ["api", "orq", "roi", "config"]:
+            try:
+                self._json(200, roi.configurar(corpo.get("custo_hora"), corpo.get("minutos")))
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+            except KeyError:
+                self._json(404, {"erro": "Automação não encontrada."})
+        # /api/orq/aprovacoes/<id>/decidir
+        elif len(partes) == 5 and partes[:3] == ["api", "orq", "aprovacoes"] and partes[4] == "decidir":
+            self._decidir_aprovacao(partes[3], corpo)
         # /api/orq/jobs/<id>/<acao>
         elif len(partes) == 5 and partes[:3] == ["api", "orq", "jobs"]:
             self._acao_job(partes[3], partes[4], corpo)
@@ -785,6 +903,54 @@ class ManipuladorControlRoom(ManipuladorPainel):
             and partes[4] in ("editar", "remover")
         ):
             self._acao_maquina(unquote(partes[3]), partes[4], corpo)
+        # /api/orq/maquinas/<nome>/comandos  (ver tela, reiniciar, atualizar agente)
+        elif len(partes) == 5 and partes[:3] == ["api", "orq", "maquinas"] and partes[4] == "comandos":
+            sessao = self._sessao_atual() or {}
+            try:
+                comando = comandos.criar(
+                    unquote(partes[3]), str(corpo.get("tipo") or ""),
+                    criado_por=(sessao.get("usuario") or {}).get("email") or "painel",
+                )
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            except KeyError:
+                self._json(404, {"erro": "Máquina não encontrada."})
+                return
+            self._json(201, {"comando": comando})
+        # /api/orq/processos/<id>/versoes/<versao>/publicar  (rollback)
+        elif (
+            len(partes) == 7 and partes[:3] == ["api", "orq", "processos"]
+            and partes[4] == "versoes" and partes[6] == "publicar" and partes[3].isdigit()
+        ):
+            registro = publicacao.publicar(int(partes[3]), unquote(partes[5]))
+            if registro is None:
+                self._json(404, {"erro": "Versão não encontrada."})
+                return
+            sessao = self._sessao_atual() or {}
+            servico.registrar_auditoria(
+                "publicar_versao", recurso=f"processo:{partes[3]}",
+                ator=(sessao.get("usuario") or {}).get("email") or "painel",
+                detalhe=f"versao={registro['versao']}",
+            )
+            self._json(200, {"versao": registro["versao"]})
+        # /api/orq/agente/<nome>/comandos/<id>  (resultado do comando)
+        elif len(partes) == 6 and partes[:3] == ["api", "orq", "agente"] and partes[4] == "comandos":
+            if not partes[5].isdigit():
+                self._json(400, {"erro": "Id de comando inválido."})
+                return
+            try:
+                comando = comandos.concluir(
+                    int(partes[5]), unquote(partes[3]), bool(corpo.get("ok")),
+                    mensagem=corpo.get("mensagem"), imagem_base64=corpo.get("imagem_base64"),
+                )
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            except KeyError:
+                self._json(404, {"erro": "Comando não encontrado."})
+                return
+            self._json(200, {"comando": comando})
         # /api/orq/maquinas/<nome>/instalador (ZIP com token embutido)
         elif (
             len(partes) == 5
@@ -1116,7 +1282,10 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(400, {"erro": "Informe 'maquina'."})
             return
         try:
-            self._json(200, servico.reservar_item_e_job(nome_fila, maquina))
+            resposta = servico.reservar_item_e_job(nome_fila, maquina)
+            if isinstance(resposta, dict) and resposta.get("job"):
+                resposta["job"]["pacote"] = publicacao.pacote_publicado(resposta["job"].get("processo_id"))
+            self._json(200, resposta)
         except ValueError as erro:
             self._json(403, {"erro": str(erro), "licenca": licenca.status()})
 
@@ -1229,16 +1398,20 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if not nome:
             self._json(400, {"erro": "Informe 'nome' do asset."})
             return
-        asset = servico.criar_asset(
-            nome,
-            corpo.get("valor") or "",
-            secreto=bool(corpo.get("secreto", True)),
-            descricao=corpo.get("descricao"),
-            tipo=corpo.get("tipo"),
-            usuario=corpo.get("usuario"),
-            pasta=corpo.get("pasta"),
-            ator=corpo.get("ator"),
-        )
+        try:
+            asset = servico.criar_asset(
+                nome,
+                corpo.get("valor") or "",
+                secreto=bool(corpo.get("secreto", True)),
+                descricao=corpo.get("descricao"),
+                tipo=corpo.get("tipo"),
+                usuario=corpo.get("usuario"),
+                pasta=corpo.get("pasta"),
+                ator=corpo.get("ator"),
+            )
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
         self._json(201, {"asset": {**asset, "valor": "••••••••" if asset.get("secreto") else asset.get("valor")}})
 
     def _rotacionar_asset(self, nome: str, corpo: dict) -> None:
@@ -1246,7 +1419,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if "valor" not in corpo:
             self._json(400, {"erro": "Informe 'valor' (novo segredo)."})
             return
-        asset = servico.rotacionar_asset(nome, corpo.get("valor") or "", ator=corpo.get("ator"))
+        try:
+            asset = servico.rotacionar_asset(nome, corpo.get("valor") or "", ator=corpo.get("ator"))
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
         if asset is None:
             self._json(404, {"erro": "Asset não encontrado."})
             return
@@ -1338,17 +1515,85 @@ class ManipuladorControlRoom(ManipuladorPainel):
 
     def _criar_job(self, corpo: dict) -> None:
         processo_id = corpo.get("processo_id")
+        if processo_id is None and corpo.get("processo"):
+            processo = servico.obter_processo_por_nome(str(corpo["processo"]))
+            processo_id = processo["id"] if processo else None
         maquina_id = corpo.get("maquina_id")
         if not isinstance(processo_id, int):
-            self._json(400, {"erro": "Informe 'processo_id' (inteiro)."})
+            self._json(400, {"erro": "Informe 'processo_id' (inteiro) ou 'processo' (nome)."})
             return
-        job = servico.criar_job(
-            processo_id,
-            maquina_id,
-            requisito_tag=corpo.get("requisito_tag"),
-            mensagem=corpo.get("mensagem"),
-        )
+        chave = getattr(self, "_chave_api", None)
+        try:
+            job = servico.criar_job(
+                processo_id,
+                maquina_id,
+                requisito_tag=corpo.get("requisito_tag"),
+                mensagem=corpo.get("mensagem"),
+                entrada=corpo.get("entrada"),
+                origem=f"api:{chave['nome']}" if chave else "painel",
+            )
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
         self._json(201, {"job": job})
+
+    def _atender_integracoes(self, recurso: str, resto: list[str], corpo: dict) -> None:
+        """Avisos, chaves de API e gatilhos por evento (aba Integrações)."""
+        try:
+            if not resto:
+                if recurso == "avisos":
+                    aviso = integracoes.criar_aviso(
+                        corpo.get("nome"), corpo.get("canal"), corpo.get("destino"),
+                        corpo.get("eventos") or [], processo_id=self._inteiro(corpo.get("processo_id")),
+                        segredo=corpo.get("segredo"),
+                    )
+                    self._json(201, {"aviso": aviso})
+                elif recurso == "tokens-api":
+                    sessao = self._sessao_atual() or {}
+                    token = integracoes.criar_token_api(
+                        corpo.get("nome"), corpo.get("permissoes"),
+                        criado_por=(sessao.get("usuario") or {}).get("email"),
+                    )
+                    self._json(201, {"token_api": token})
+                else:
+                    gatilho = integracoes.criar_gatilho(
+                        corpo.get("nome"), corpo.get("tipo"), self._inteiro(corpo.get("processo_id")),
+                        config=corpo.get("config") or {},
+                        maquina_id=self._inteiro(corpo.get("maquina_id")),
+                        requisito_tag=corpo.get("requisito_tag"),
+                    )
+                    self._json(201, {"gatilho": gatilho})
+                return
+            if len(resto) != 2 or not resto[0].isdigit():
+                self._json(404, {"erro": "Rota não encontrada."})
+                return
+            item_id, acao = int(resto[0]), resto[1]
+            if acao == "remover":
+                apagar = {
+                    "avisos": integracoes.apagar_aviso,
+                    "tokens-api": integracoes.revogar_token_api,
+                    "gatilhos": integracoes.apagar_gatilho,
+                }[recurso]
+                if not apagar(item_id):
+                    self._json(404, {"erro": "Não encontrado."})
+                    return
+                self._json(200, {"ok": True})
+            elif acao == "ativo" and recurso in ("avisos", "gatilhos"):
+                ativo = bool(corpo.get("ativo", True))
+                if recurso == "avisos":
+                    self._json(200, {"aviso": integracoes.definir_aviso_ativo(item_id, ativo)})
+                else:
+                    self._json(200, {"gatilho": integracoes.definir_gatilho_ativo(item_id, ativo)})
+            elif acao == "testar" and recurso == "avisos":
+                self._json(200, integracoes.testar_aviso(item_id))
+            elif acao == "verificar" and recurso == "gatilhos":
+                self._json(200, integracoes.verificar_gatilhos_evento(forcar=item_id))
+            else:
+                self._json(404, {"erro": "Ação desconhecida."})
+        except KeyError:
+            self._json(404, {"erro": "Não encontrado."})
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
 
     def _acao_job(self, pedaco_id: str, acao: str, corpo: dict) -> None:
         if not pedaco_id.isdigit():
@@ -1365,8 +1610,73 @@ class ManipuladorControlRoom(ManipuladorPainel):
             sucesso = bool(corpo.get("sucesso"))
             job = servico.concluir_job(job_id, sucesso, corpo.get("mensagem"))
             self._json(200, {"job": job})
+        elif acao == "anexo":
+            try:
+                anexo = anexos.salvar_anexo(
+                    job_id, corpo.get("nome"), corpo.get("conteudo_base64"), corpo.get("tipo") or "print"
+                )
+            except KeyError:
+                self._json(404, {"erro": "Job não encontrado."})
+                return
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            self._json(201, {"anexo": anexo})
         else:
             self._json(404, {"erro": "Ação de job desconhecida."})
+
+    def _robo_da_captura(self, acao: str, corpo: dict) -> None:
+        """Gera um robô (prévia, .zip ou instalação) a partir do JSON da Capivara Captura."""
+        from core.control_room import pacote
+        from core.rpa import tracktab
+        from core.tratador import ErroRPA
+
+        if acao not in ("gerar", "zip", "instalar"):
+            self._json(404, {"erro": "Ação desconhecida."})
+            return
+        captura = corpo.get("captura")
+        if not isinstance(captura, dict):
+            self._json(400, {"erro": "Envie o JSON exportado pela Capivara Captura."})
+            return
+        try:
+            arquivos = tracktab.montar_robo(captura, corpo.get("nome") or None)
+        except ErroRPA as erro:
+            self._json(400, {"erro": str(erro)})
+            return
+        nome = json.loads(arquivos["rpa.json"])["nome"]
+        if acao == "gerar":
+            self._json(200, {"nome": nome, "arquivos": arquivos})
+        elif acao == "zip":
+            self._cabecalhos_extra = [("Content-Disposition", f'attachment; filename="{nome}.zip"')]
+            self._responder(200, tracktab.zip_do_robo(arquivos), "application/zip")
+        else:
+            try:
+                resultado = pacote.instalar_zip(tracktab.zip_do_robo(arquivos))
+            except (ValueError, KeyError) as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            self._json(201, resultado)
+
+    def _decidir_aprovacao(self, pedaco: str, corpo: dict) -> None:
+        if not pedaco.isdigit():
+            self._json(400, {"erro": "Id de aprovação inválido."})
+            return
+        sessao = self._sessao_atual() or {}
+        por = (sessao.get("usuario") or {}).get("email") or "painel"
+        try:
+            aprovacao = aprovacoes.decidir(
+                int(pedaco), bool(corpo.get("aprovado")), por=por, comentario=corpo.get("comentario")
+            )
+        except ValueError as erro:
+            self._json(409, {"erro": str(erro)})
+            return
+        if aprovacao is None:
+            self._json(404, {"erro": "Aprovação não encontrada."})
+            return
+        servico.registrar_auditoria(
+            "aprovacao." + aprovacao["status"], recurso=f"aprovacao:{aprovacao['id']}", ator=por
+        )
+        self._json(200, {"aprovacao": aprovacao})
 
     def _acao_agente(self, nome: str, acao: str, corpo: dict) -> None:
         try:
@@ -1374,10 +1684,35 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 maquina = servico.registrar_maquina(
                     nome, tags=corpo.get("tags"), ip=corpo.get("ip"), info=corpo.get("info")
                 )
-                self._json(200, {"maquina": maquina})
+                comandos.registrar_versao_agente(nome, corpo.get("versao_agente"))
+                self._json(200, {"maquina": maquina, "versao_lagoa": comandos.versao_da_lagoa()})
             elif acao == "proximo":
                 job = servico.reservar_proximo_job(nome)
-                self._json(200, {"job": job})
+                if job:
+                    job["pacote"] = publicacao.pacote_publicado(job.get("processo_id"))
+                self._json(200, {"job": job, "comandos": comandos.entregar(nome)})
+            elif acao == "robos":
+                try:
+                    publicacao.registrar_versao_na_maquina(
+                        nome, int(corpo.get("processo_id") or 0), corpo.get("versao"), corpo.get("sha256")
+                    )
+                except KeyError:
+                    self._json(404, {"erro": "Máquina não encontrada."})
+                    return
+                self._json(200, {"ok": True})
+            elif acao == "aprovacao":
+                try:
+                    aprovacao = aprovacoes.pedir(
+                        corpo.get("titulo"),
+                        detalhe=corpo.get("detalhe"),
+                        job_id=self._inteiro(corpo.get("job_id")),
+                        maquina=nome,
+                        expira_segundos=self._inteiro(corpo.get("expira_segundos")),
+                    )
+                except ValueError as erro:
+                    self._json(400, {"erro": str(erro)})
+                    return
+                self._json(201, {"aprovacao": aprovacao})
             else:
                 self._json(404, {"erro": "Ação de agente desconhecida."})
         except ValueError as erro:
@@ -1392,6 +1727,8 @@ def _iniciar_agendador() -> None:
         while True:
             try:
                 servico.verificar_triggers()
+                integracoes.verificar_sla()
+                integracoes.verificar_gatilhos_evento()
                 ciclos += 1
                 # A cada ~1h limpa sessões vencidas e expurga auditoria antiga
                 if ciclos % max(1, int(3600 / max(1, INTERVALO_TRIGGERS))) == 0:

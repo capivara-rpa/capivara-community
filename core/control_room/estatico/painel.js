@@ -44,6 +44,11 @@ const estado = {
     acessoEditando: null,
     papelEditando: null,
     licenca: null,
+    integracoes: null,
+    aprovacoes: null,
+    roi: null,
+    roiDias: 30,
+    aprovacoesPendentes: 0,
 };
 
 const el = {
@@ -311,6 +316,8 @@ async function carregar() {
             papeis: dados.papeis || [],
             permissoes: dados.permissoes || [],
             alertas: dados.alertas || [],
+            aprovacoesPendentes: dados.aprovacoes_pendentes || 0,
+            publicacao: dados.publicacao || { processos: {}, versao_lagoa: null },
             fluxos: dados.fluxos || [],
             sla: dados.sla || {},
             licenca: dados.licenca || null,
@@ -339,6 +346,8 @@ async function carregar() {
         renderFluxos();
         renderSla();
         renderLicenca();
+        renderContadorAprovacoes();
+        if (estado.aba === "aprovacoes") carregarAprovacoes();
         preencherProcessosSelects();
         if (estado.visaoAgenda === "calendario") {
             carregarCalendario().catch(() => { /* mantém o último render */ });
@@ -502,15 +511,22 @@ function renderDispositivos() {
         const acaoToken = m.tem_token
             ? `<button class="acao" data-maq="revogar" data-nome="${nome}">Revogar token</button>`
             : `<button class="acao" data-maq="token" data-nome="${nome}">Gerar token</button>`;
+        const versaoLagoa = estado.publicacao?.versao_lagoa;
+        const desatualizado = m.versao_agente && versaoLagoa && !String(m.versao_agente).endsWith("+binario")
+            && m.versao_agente !== versaoLagoa;
+        const versao = m.versao_agente
+            ? `<div class="obs">agente ${escapar(m.versao_agente)}${desatualizado ? ' <span class="tag atencao">desatualizado</span>' : ""}</div>`
+            : "";
         return `
             <tr>
-                <td>${nome}${m.info ? `<div class="obs">${escapar(m.info)}</div>` : ""}</td>
+                <td>${nome}${m.info ? `<div class="obs">${escapar(m.info)}</div>` : ""}${versao}</td>
                 <td><span class="badge" style="--cor:${m.cor}"><span class="ponto"></span>
                     ${escapar(info.rotulo || m.estado)}</span></td>
                 <td>${m.tags ? escapar(m.tags) : "—"}</td>
                 <td class="num">${m.ultima_atividade ? haQuanto(m.ultima_atividade) : "nunca"}</td>
                 <td>${token}</td>
                 <td>
+                    <button class="acao" data-maq="comandos" data-nome="${nome}">Tela e agente</button>
                     <button class="acao" data-maq="editar" data-nome="${nome}">Editar</button>
                     <button class="acao" data-maq="instalador" data-nome="${nome}">Baixar instalador</button>
                     ${acaoToken}
@@ -711,7 +727,12 @@ async function atualizarJob(id) {
         <div class="cartao"><span class="rotulo">Início</span>${j.iniciado_em ? hora(j.iniciado_em) : "—"}</div>
         <div class="cartao"><span class="rotulo">Fim</span>${hora(j.finalizado_em)}</div>
         <div class="cartao"><span class="rotulo">Duração</span>${duracao(j.iniciado_em, j.finalizado_em)}</div>
-        ${j.mensagem ? `<div class="job-msg">${escapar(j.mensagem)}</div>` : ""}`;
+        ${j.origem ? `<div class="cartao"><span class="rotulo">Origem</span>${escapar(j.origem)}</div>` : ""}
+        ${j.mensagem ? `<div class="job-msg">${escapar(j.mensagem)}</div>` : ""}
+        ${j.entrada ? `<details class="job-entrada"><summary>Entrada do job</summary><pre>${escapar(formatarEntrada(j.entrada))}</pre></details>` : ""}
+        ${(dados.anexos || []).length ? `<div class="job-anexos"><span class="rotulo">Print do erro</span>${dados.anexos.map((a) =>
+            `<a href="/api/orq/anexos/${Number(a.id)}" target="_blank" rel="noopener" title="${escapar(a.nome)}">
+                <img src="/api/orq/anexos/${Number(a.id)}" alt="Print do erro do job" loading="lazy"></a>`).join("")}</div>` : ""}`;
     const cancelar = (j.status === "pendente" || j.status === "em_execucao")
         ? `<button class="botao-secundario" onclick="cancelarJob(${j.id})">Cancelar job</button>`
         : "";
@@ -742,6 +763,635 @@ function renderTrace(passos) {
         </div>`;
     }).join("");
 }
+
+function formatarEntrada(bruto) {
+    try { return JSON.stringify(JSON.parse(bruto), null, 2); } catch { return String(bruto); }
+}
+
+// ---------- integrações: avisos, gatilhos por evento e chaves de API ----------
+const NOMES_EVENTO = {
+    job_falhou: "Job falhou",
+    job_sla: "Passou do SLA",
+    job_concluido: "Job concluído",
+    aprovacao_pendente: "Aprovação pendente",
+};
+const NOMES_CANAL = { email: "E-mail", teams: "Teams", slack: "Slack", webhook: "Webhook" };
+const NOMES_GATILHO = { webhook: "Webhook", pasta: "Pasta", email: "E-mail" };
+
+async function carregarIntegracoes() {
+    try {
+        estado.integracoes = await buscarJSON("/api/orq/integracoes");
+        renderIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+function opcoesProcessos(vazio) {
+    const opcoes = estado.processos.map((p) => `<option value="${p.id}">${escapar(p.nome)}</option>`).join("");
+    return (vazio ? `<option value="">${escapar(vazio)}</option>` : "") + opcoes;
+}
+
+function renderIntegracoes() {
+    const dados = estado.integracoes;
+    if (!dados) return;
+    const avProcesso = document.getElementById("av-processo");
+    const valorAv = avProcesso.value;
+    avProcesso.innerHTML = opcoesProcessos("todas as automações");
+    avProcesso.value = valorAv;
+    const gtProcesso = document.getElementById("gt-processo");
+    const valorGt = gtProcesso.value;
+    gtProcesso.innerHTML = opcoesProcessos("escolha a automação");
+    gtProcesso.value = valorGt;
+    const eventos = document.getElementById("av-eventos");
+    if (!eventos.children.length) {
+        eventos.innerHTML = Object.entries(NOMES_EVENTO).map(([chave, rotulo]) =>
+            `<label><input type="checkbox" value="${chave}" ${chave === "job_falhou" ? "checked" : ""}> ${rotulo}</label>`).join("");
+    }
+    document.getElementById("av-smtp-aviso").classList.toggle("oculto", dados.smtp_configurado);
+
+    const avisos = document.getElementById("corpo-avisos");
+    avisos.innerHTML = dados.avisos.length ? dados.avisos.map((a) => `
+        <tr>
+            <td>${escapar(a.nome)}<div class="obs">${escapar(a.destino)}</div></td>
+            <td>${escapar(NOMES_CANAL[a.canal] || a.canal)}${a.tem_segredo ? ' <span class="obs">· assinado</span>' : ""}</td>
+            <td>${a.eventos.map((e) => `<span class="tag">${escapar(NOMES_EVENTO[e] || e)}</span>`).join(" ")}</td>
+            <td class="num">${a.ultimo_envio ? haQuanto(a.ultimo_envio) : "nunca"}
+                ${a.ultimo_erro ? `<div class="erro-linha">${escapar(a.ultimo_erro)}</div>` : ""}</td>
+            <td>
+                <button class="acao" data-integ="aviso-testar" data-id="${a.id}">Testar</button>
+                <button class="acao" data-integ="aviso-ativo" data-id="${a.id}" data-ativo="${a.ativo ? 0 : 1}">${a.ativo ? "Pausar" : "Ativar"}</button>
+                <button class="acao" data-integ="aviso-remover" data-id="${a.id}">Remover</button>
+            </td>
+        </tr>`).join("") : `<tr><td colspan="5"><p class="vazio">Nenhum aviso. Crie um acima para saber na hora quando um robô falhar.</p></td></tr>`;
+
+    const gatilhos = document.getElementById("corpo-gatilhos-evento");
+    gatilhos.innerHTML = dados.gatilhos_evento.length ? dados.gatilhos_evento.map((g) => {
+        let detalhe = "";
+        if (g.tipo === "pasta") detalhe = `${g.config.pasta || ""} ${g.config.padrao ? `(${g.config.padrao})` : ""}`;
+        if (g.tipo === "email") detalhe = `${g.config.usuario || ""} @ ${g.config.servidor || ""}`;
+        if (g.tipo === "webhook") detalhe = "POST /api/orq/webhooks/•••• (URL mostrada ao criar)";
+        const status = g.ultimo_erro
+            ? `<div class="erro-linha">${escapar(g.ultimo_erro)}</div>`
+            : (g.ultima_verificacao ? `verificado ${haQuanto(g.ultima_verificacao)}` : "");
+        return `
+        <tr>
+            <td>${escapar(g.nome)}<div class="obs">${escapar(detalhe)}</div></td>
+            <td>${escapar(NOMES_GATILHO[g.tipo] || g.tipo)}</td>
+            <td>${escapar(g.processo_nome || "—")}</td>
+            <td class="num">${g.disparos}</td>
+            <td><span class="badge" style="--cor:${g.ativo ? "#1FA463" : "#8A8378"}"><span class="ponto"></span>${g.ativo ? "ativo" : "pausado"}</span>${status ? `<div class="obs">${status}</div>` : ""}</td>
+            <td>
+                ${g.tipo !== "webhook" ? `<button class="acao" data-integ="gatilho-verificar" data-id="${g.id}">Verificar agora</button>` : ""}
+                <button class="acao" data-integ="gatilho-ativo" data-id="${g.id}" data-ativo="${g.ativo ? 0 : 1}">${g.ativo ? "Pausar" : "Ativar"}</button>
+                <button class="acao" data-integ="gatilho-remover" data-id="${g.id}">Remover</button>
+            </td>
+        </tr>`;
+    }).join("") : `<tr><td colspan="6"><p class="vazio">Nenhum gatilho por evento.</p></td></tr>`;
+
+    const chaves = document.getElementById("corpo-chaves");
+    chaves.innerHTML = dados.tokens_api.length ? dados.tokens_api.map((t) => `
+        <tr>
+            <td>${escapar(t.nome)}</td>
+            <td>${t.permissoes.map((p) => `<span class="tag">${escapar(p)}</span>`).join(" ")}</td>
+            <td class="num">${t.ultimo_uso ? haQuanto(t.ultimo_uso) : "nunca"}</td>
+            <td class="num">${haQuanto(t.criado_em)}</td>
+            <td><button class="acao" data-integ="chave-remover" data-id="${t.id}">Revogar</button></td>
+        </tr>`).join("") : `<tr><td colspan="5"><p class="vazio">Nenhuma chave de API.</p></td></tr>`;
+}
+
+function atualizarCamposAviso() {
+    const canal = document.getElementById("av-canal").value;
+    const destino = document.getElementById("av-destino");
+    destino.placeholder = canal === "email" ? "e-mails, separados por vírgula" : "URL do webhook (https://...)";
+    document.getElementById("av-segredo").classList.toggle("oculto", canal !== "webhook");
+}
+
+function atualizarCamposGatilho() {
+    const tipo = document.getElementById("gt-tipo").value;
+    document.querySelectorAll(".gt-campos").forEach((c) => c.classList.toggle("oculto", c.dataset.tipo !== tipo));
+}
+
+function mostrarSegredoUmaVez(alvo, titulo, valor, dica) {
+    const caixa = document.getElementById(alvo);
+    caixa.innerHTML = `<strong>${escapar(titulo)}</strong>
+        <p class="dica">${escapar(dica)}</p>
+        <code class="token-valor">${escapar(valor)}</code>
+        <button type="button" class="acao" onclick="navigator.clipboard.writeText(${escapar(JSON.stringify(valor))}); avisar('Copiado.', 'ok')">Copiar</button>
+        <button type="button" class="acao" onclick="this.parentElement.classList.add('oculto')">Fechar</button>`;
+    caixa.classList.remove("oculto");
+}
+
+async function criarAviso(evento) {
+    evento.preventDefault();
+    const eventos = [...document.querySelectorAll("#av-eventos input:checked")].map((i) => i.value);
+    const processo = document.getElementById("av-processo").value;
+    try {
+        await enviarJSON("/api/orq/avisos", {
+            nome: document.getElementById("av-nome").value,
+            canal: document.getElementById("av-canal").value,
+            destino: document.getElementById("av-destino").value,
+            segredo: document.getElementById("av-segredo").value || null,
+            processo_id: processo ? Number(processo) : null,
+            eventos,
+        });
+        evento.target.reset();
+        atualizarCamposAviso();
+        avisar("Aviso criado. Use Testar para conferir a entrega.", "ok");
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+async function criarGatilhoEvento(evento) {
+    evento.preventDefault();
+    const tipo = document.getElementById("gt-tipo").value;
+    const config = {};
+    if (tipo === "pasta") {
+        config.pasta = document.getElementById("gt-pasta").value;
+        config.padrao = document.getElementById("gt-padrao").value || "*";
+    }
+    if (tipo === "email") {
+        config.servidor = document.getElementById("gt-servidor").value;
+        config.usuario = document.getElementById("gt-usuario").value;
+        config.senha = document.getElementById("gt-senha").value;
+        config.filtro_assunto = document.getElementById("gt-filtro").value;
+    }
+    try {
+        const dados = await enviarJSON("/api/orq/gatilhos", {
+            nome: document.getElementById("gt-nome").value,
+            tipo,
+            processo_id: Number(document.getElementById("gt-processo").value) || null,
+            requisito_tag: document.getElementById("gt-tag").value || null,
+            config,
+        });
+        evento.target.reset();
+        atualizarCamposGatilho();
+        if (dados.gatilho?.token) {
+            mostrarSegredoUmaVez("gatilho-novo", "URL do webhook (aparece só agora)",
+                `${location.origin}/api/orq/webhooks/${dados.gatilho.token}`,
+                "Quem tiver esta URL consegue disparar a automação. Faça um POST com JSON: os dados chegam ao robô em entrada.");
+        } else {
+            avisar("Gatilho criado. O que já existe na pasta ou na caixa não dispara.", "ok");
+        }
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+async function criarChaveApi(evento) {
+    evento.preventDefault();
+    try {
+        const dados = await enviarJSON("/api/orq/tokens-api", { nome: document.getElementById("ch-nome").value });
+        evento.target.reset();
+        mostrarSegredoUmaVez("chave-nova", "Chave de API (aparece só agora)", dados.token_api.token,
+            "Guarde num lugar seguro. Ela dispara e consulta jobs; para revogar, use a tabela abaixo.");
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+async function acaoIntegracao(botao) {
+    const { integ: acao, id, ativo } = botao.dataset;
+    const rotas = {
+        "aviso-testar": [`/api/orq/avisos/${id}/testar`],
+        "aviso-ativo": [`/api/orq/avisos/${id}/ativo`, { ativo: ativo === "1" }],
+        "aviso-remover": [`/api/orq/avisos/${id}/remover`],
+        "gatilho-verificar": [`/api/orq/gatilhos/${id}/verificar`],
+        "gatilho-ativo": [`/api/orq/gatilhos/${id}/ativo`, { ativo: ativo === "1" }],
+        "gatilho-remover": [`/api/orq/gatilhos/${id}/remover`],
+        "chave-remover": [`/api/orq/tokens-api/${id}/remover`],
+    };
+    if (acao.endsWith("remover") && !confirm(acao === "chave-remover"
+        ? "Revogar esta chave? Os sistemas que a usam param de funcionar."
+        : "Remover? Esta ação não pode ser desfeita.")) return;
+    try {
+        const [rota, corpo] = rotas[acao];
+        const resposta = await enviarJSON(rota, corpo || {});
+        if (acao === "aviso-testar") {
+            avisar(resposta.ok ? "Mensagem de teste enviada." : `Falhou: ${resposta.erro}`, resposta.ok ? "ok" : "erro");
+        } else if (acao === "gatilho-verificar") {
+            avisar(`Verificado: ${resposta.disparos} disparo(s)${resposta.erros ? `, ${resposta.erros} erro(s)` : ""}.`, resposta.erros ? "erro" : "ok");
+        }
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+document.getElementById("form-aviso")?.addEventListener("submit", criarAviso);
+document.getElementById("form-gatilho")?.addEventListener("submit", criarGatilhoEvento);
+document.getElementById("form-chave")?.addEventListener("submit", criarChaveApi);
+document.getElementById("av-canal")?.addEventListener("change", atualizarCamposAviso);
+document.getElementById("gt-tipo")?.addEventListener("change", atualizarCamposGatilho);
+document.getElementById("aba-integracoes")?.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("[data-integ]");
+    if (botao) acaoIntegracao(botao);
+});
+atualizarCamposGatilho();
+
+// ---------- aprovações ----------
+const ROTULO_APROVACAO = {
+    aprovado: ["Aprovado", "#1FA463"],
+    rejeitado: ["Rejeitado", "#C0392B"],
+    expirado: ["Expirado", "#8A8378"],
+};
+
+function dataHoraCurta(iso) {
+    if (!iso) return "—";
+    const d = new Date(String(iso).replace(" ", "T"));
+    return Number.isNaN(d.getTime()) ? String(iso)
+        : d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function renderContadorAprovacoes() {
+    const contador = document.getElementById("contador-aprovacoes");
+    if (!contador) return;
+    const total = Number(estado.aprovacoesPendentes || 0);
+    contador.textContent = total > 99 ? "99+" : String(total);
+    contador.classList.toggle("oculto", total === 0);
+}
+
+async function carregarAprovacoes() {
+    try {
+        estado.aprovacoes = await buscarJSON("/api/orq/aprovacoes");
+        estado.aprovacoesPendentes = estado.aprovacoes.pendentes.length;
+        renderContadorAprovacoes();
+        renderAprovacoes();
+    } catch (erro) {
+        if (!String(erro.message).includes("401")) avisar(erro.message);
+    }
+}
+
+function renderAprovacoes() {
+    const dados = estado.aprovacoes;
+    if (!dados) return;
+    const lista = document.getElementById("lista-aprovacoes");
+    // não redesenha enquanto alguém digita o comentário
+    if (lista.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") return;
+    lista.innerHTML = dados.pendentes.length ? dados.pendentes.map((a) => `
+        <article class="cartao-aprovacao" data-id="${a.id}">
+            <header>
+                <strong>${escapar(a.titulo)}</strong>
+                <span class="obs">#${a.id} · ${escapar(a.processo_nome || "sem automação")}${a.job_id ? ` · job #${a.job_id}` : ""} · ${escapar(a.maquina || "-")} · ${haQuanto(a.criado_em)}</span>
+            </header>
+            ${a.detalhe ? `<p class="detalhe">${escapar(a.detalhe)}</p>` : ""}
+            <textarea rows="2" placeholder="comentário (opcional)"></textarea>
+            <footer>
+                <span class="obs">vale até ${escapar(dataHoraCurta(a.expira_em))}</span>
+                <button type="button" class="acao perigo" data-decidir="nao">Rejeitar</button>
+                <button type="button" class="botao-primario" data-decidir="sim">Aprovar</button>
+            </footer>
+        </article>`).join("")
+        : `<p class="vazio">Nenhum robô esperando decisão agora.</p>`;
+    document.getElementById("corpo-aprovacoes").innerHTML = dados.historico.length ? dados.historico.map((a) => {
+        const [rotulo, cor] = ROTULO_APROVACAO[a.status] || [a.status, "#8A8378"];
+        return `<tr>
+            <td><strong>${escapar(a.titulo)}</strong>${a.comentario ? `<div class="obs">“${escapar(a.comentario)}”</div>` : ""}</td>
+            <td>${escapar(a.processo_nome || "—")}${a.job_id ? `<div class="obs">job #${a.job_id}</div>` : ""}</td>
+            <td><span class="badge" style="--cor:${cor}"><span class="ponto"></span>${rotulo}</span></td>
+            <td>${escapar(a.decidido_por || "—")}</td>
+            <td>${escapar(dataHoraCurta(a.decidido_em))}</td>
+        </tr>`;
+    }).join("") : `<tr><td colspan="5" class="vazio">Nenhuma decisão ainda.</td></tr>`;
+}
+
+document.getElementById("lista-aprovacoes")?.addEventListener("click", async (evento) => {
+    const botao = evento.target.closest("[data-decidir]");
+    if (!botao) return;
+    const cartao = botao.closest(".cartao-aprovacao");
+    const aprovado = botao.dataset.decidir === "sim";
+    const comentario = cartao.querySelector("textarea")?.value.trim();
+    if (!aprovado && !confirm("Rejeitar este pedido? O robô seguirá pelo caminho do \"não\".")) return;
+    cartao.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+        await enviarJSON(`/api/orq/aprovacoes/${cartao.dataset.id}/decidir`, { aprovado, comentario });
+        avisar(aprovado ? "Aprovado. O robô continua." : "Rejeitado.", "ok");
+    } catch (erro) {
+        avisar(erro.message);
+    }
+    document.activeElement?.blur();
+    await carregarAprovacoes();
+});
+
+// ---------- resultados (ROI) ----------
+const fmtNumero = (valor, casas = 0) => Number(valor || 0).toLocaleString("pt-BR",
+    { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const fmtReais = (valor) => Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL",
+    maximumFractionDigits: Math.abs(valor) >= 1000 ? 0 : 2 });
+const fmtHoras = (horas) => (horas >= 10 ? fmtNumero(horas) : fmtNumero(horas, 1)) + " h";
+
+async function carregarRoi() {
+    try {
+        estado.roi = await buscarJSON(`/api/orq/roi?dias=${estado.roiDias}`);
+        renderRoi();
+    } catch (erro) {
+        if (!String(erro.message).includes("401")) avisar(erro.message);
+    }
+}
+
+function renderRoi() {
+    const dados = estado.roi;
+    if (!dados) return;
+    const t = dados.totais;
+    const custo = document.getElementById("roi-custo-hora");
+    if (document.activeElement !== custo) custo.value = dados.custo_hora ? fmtNumero(dados.custo_hora, 2) : "";
+    document.getElementById("roi-cartoes").innerHTML = `
+        <div class="roi-cartao destaque">
+            <span class="rotulo">Horas economizadas</span>
+            <strong class="valor">${fmtHoras(t.horas_economizadas)}</strong>
+            <span class="obs">≈ ${fmtNumero(t.horas_economizadas / 8, 1)} dias de trabalho de uma pessoa</span>
+        </div>
+        <div class="roi-cartao">
+            <span class="rotulo">Valor economizado</span>
+            <strong class="valor">${dados.custo_hora ? fmtReais(t.valor_economizado) : "—"}</strong>
+            <span class="obs">${dados.custo_hora ? `a ${fmtReais(dados.custo_hora)} por hora` : "informe o custo da hora acima"}</span>
+        </div>
+        <div class="roi-cartao">
+            <span class="rotulo">Execuções</span>
+            <strong class="valor">${fmtNumero(t.execucoes)}</strong>
+            <span class="obs">${t.taxa_sucesso == null ? "sem execuções finalizadas" : `${fmtNumero(t.taxa_sucesso, 1)}% com sucesso`}</span>
+        </div>
+        <div class="roi-cartao">
+            <span class="rotulo">Trabalho feito</span>
+            <strong class="valor">${fmtNumero(t.unidades)}</strong>
+            <span class="obs">unidades em ${fmtHoras(t.horas_robo)} de robô</span>
+        </div>`;
+    const semMinutos = document.getElementById("roi-sem-minutos");
+    semMinutos.classList.toggle("oculto", !dados.sem_minutos.length);
+    semMinutos.textContent = dados.sem_minutos.length
+        ? `Sem minutos por unidade (não entram na conta): ${dados.sem_minutos.join(", ")}.` : "";
+    renderSerieRoi(dados.serie);
+
+    const porId = Object.fromEntries(dados.processos.map((p) => [p.processo_id, p]));
+    const maximo = Math.max(1, ...dados.processos.map((p) => p.horas_economizadas));
+    const linhas = estado.processos.map((p) => porId[p.id] || {
+        processo_id: p.id, nome: p.nome, minutos_manual: Number(p.minutos_manual || 0),
+        execucoes: 0, sucessos: 0, falhas: 0, unidades: 0, horas_economizadas: 0, valor_economizado: 0, taxa_sucesso: null,
+    }).sort((a, b) => b.horas_economizadas - a.horas_economizadas || a.nome.localeCompare(b.nome));
+    const corpo = document.getElementById("corpo-roi");
+    if (corpo.contains(document.activeElement)) return; // não apaga o que está sendo digitado
+    corpo.innerHTML = linhas.length ? linhas.map((p) => `
+        <tr>
+            <td><strong>${escapar(p.nome)}</strong></td>
+            <td><input type="text" inputmode="decimal" class="roi-minutos" data-processo="${p.processo_id}"
+                value="${p.minutos_manual ? fmtNumero(p.minutos_manual, p.minutos_manual % 1 ? 1 : 0) : ""}" placeholder="—" aria-label="Minutos por unidade de ${escapar(p.nome)}"></td>
+            <td class="num">${fmtNumero(p.execucoes)}</td>
+            <td class="num">${p.taxa_sucesso == null ? "—" : `${fmtNumero(p.taxa_sucesso, 0)}%`}</td>
+            <td class="num">${fmtNumero(p.unidades)}</td>
+            <td><div class="roi-barra-h" title="${escapar(p.nome)}: ${fmtHoras(p.horas_economizadas)}">
+                <span style="width:${(100 * p.horas_economizadas / maximo).toFixed(1)}%"></span>
+                <em>${fmtHoras(p.horas_economizadas)}</em></div></td>
+            <td class="num">${dados.custo_hora ? fmtReais(p.valor_economizado) : "—"}</td>
+        </tr>`).join("") : `<tr><td colspan="7" class="vazio">Nenhuma automação cadastrada.</td></tr>`;
+}
+
+function renderSerieRoi(serie) {
+    const area = document.getElementById("roi-serie");
+    const total = serie.reduce((soma, p) => soma + p.horas, 0);
+    if (!total) {
+        area.innerHTML = `<p class="vazio">Sem horas economizadas no período ainda.</p>`;
+        return;
+    }
+    const largura = 900, altura = 180, base = 156, topo = 12, esquerda = 40;
+    const maximo = Math.max(...serie.map((p) => p.horas));
+    const passo = maximo <= 4 ? 1 : Math.ceil(maximo / 4 / 5) * 5 || 1;
+    const teto = Math.ceil(maximo / passo) * passo;
+    const y = (v) => base - (v / teto) * (base - topo);
+    const faixa = (largura - esquerda) / serie.length;
+    const espessura = Math.max(2, Math.min(24, faixa - 2));
+    const grades = [];
+    for (let v = 0; v <= teto; v += passo) {
+        grades.push(`<line x1="${esquerda}" x2="${largura}" y1="${y(v)}" y2="${y(v)}" class="grade"/>
+            <text x="${esquerda - 6}" y="${y(v) + 4}" text-anchor="end" class="eixo">${fmtNumero(v)}</text>`);
+    }
+    const dia = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+    const rotulos = [0, Math.floor(serie.length / 2), serie.length - 1]
+        .map((i) => `<text x="${esquerda + faixa * i + faixa / 2}" y="${altura - 4}" text-anchor="middle" class="eixo">${dia(serie[i].dia)}</text>`);
+    const colunas = serie.map((p, i) => {
+        const x = esquerda + faixa * i + (faixa - espessura) / 2;
+        const h = Math.max(0, base - y(p.horas));
+        const raio = Math.min(4, espessura / 2, h);
+        const forma = h ? `<path d="M${x},${base} V${base - h + raio} q0,-${raio} ${raio},-${raio} H${x + espessura - raio} q${raio},0 ${raio},${raio} V${base} Z" class="coluna"/>` : "";
+        return `<g class="alvo"><title>${dia(p.dia)}: ${fmtHoras(p.horas)}</title>
+            <rect x="${esquerda + faixa * i}" y="${topo}" width="${faixa}" height="${base - topo}" fill="transparent"/>${forma}</g>`;
+    });
+    area.innerHTML = `<svg viewBox="0 0 ${largura} ${altura}" role="img" aria-label="Horas economizadas por dia: ${fmtHoras(total)} no período">
+        ${grades.join("")}${colunas.join("")}${rotulos.join("")}</svg>`;
+}
+
+document.getElementById("roi-periodo")?.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("[data-dias]");
+    if (!botao) return;
+    estado.roiDias = Number(botao.dataset.dias);
+    document.querySelectorAll("#roi-periodo [data-dias]").forEach((b) => b.classList.toggle("ativo", b === botao));
+    carregarRoi();
+});
+
+async function salvarRoi(corpo, mensagem) {
+    try {
+        await enviarJSON("/api/orq/roi/config", corpo);
+        avisar(mensagem, "ok");
+        document.activeElement?.blur();
+        await carregar();
+        await carregarRoi();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+document.getElementById("form-roi-custo")?.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    salvarRoi({ custo_hora: document.getElementById("roi-custo-hora").value.replace(/\./g, "").replace(",", ".") },
+        "Custo da hora salvo.");
+});
+
+document.getElementById("roi-salvar-minutos")?.addEventListener("click", () => {
+    const minutos = {};
+    document.querySelectorAll(".roi-minutos").forEach((campo) => {
+        minutos[campo.dataset.processo] = campo.value.trim() ? campo.value.trim().replace(",", ".") : 0;
+    });
+    salvarRoi({ minutos }, "Minutos por unidade salvos.");
+});
+
+// ---------- robô a partir da Capivara Captura ----------
+const captura = { dados: null, nome: null };
+
+function corpoCaptura() {
+    return { captura: captura.dados, nome: document.getElementById("cap-nome").value.trim() || null };
+}
+
+document.getElementById("form-captura")?.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const arquivo = document.getElementById("cap-arquivo").files[0];
+    if (!arquivo) { avisar("Escolha o JSON exportado pela Capivara Captura."); return; }
+    try {
+        captura.dados = JSON.parse(await arquivo.text());
+    } catch {
+        avisar("Arquivo não é um JSON válido.");
+        return;
+    }
+    try {
+        const resposta = await enviarJSON("/api/orq/captura/gerar", corpoCaptura());
+        const passos = (resposta.arquivos["main.py"].match(/^    navegador\.(?!abrir_url)/gm) || []).length;
+        captura.nome = resposta.nome;
+        document.getElementById("cap-titulo").textContent = resposta.nome;
+        document.getElementById("cap-resumo").textContent = `${passos} passo(s) · revise antes de instalar`;
+        document.getElementById("cap-codigo").textContent = resposta.arquivos["main.py"];
+        document.getElementById("captura-previa").classList.remove("oculto");
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+document.getElementById("cap-baixar")?.addEventListener("click", async () => {
+    try {
+        const resposta = await fetch("/api/orq/captura/zip", {
+            method: "POST", cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(corpoCaptura()),
+        });
+        if (!resposta.ok) throw new Error((await resposta.json().catch(() => ({}))).erro || `HTTP ${resposta.status}`);
+        const url = URL.createObjectURL(await resposta.blob());
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${captura.nome || "robo"}.zip`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+document.getElementById("cap-instalar")?.addEventListener("click", async () => {
+    try {
+        await enviarJSON("/api/orq/captura/instalar", corpoCaptura());
+        avisar(`Robô "${captura.nome}" instalado. Lembre: cada máquina precisa ter o robô para rodá-lo.`, "ok");
+        document.getElementById("captura-previa").classList.add("oculto");
+        document.getElementById("form-captura").reset();
+        carregar();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+document.getElementById("cap-fechar")?.addEventListener("click", () =>
+    document.getElementById("captura-previa").classList.add("oculto"));
+
+// ---------- versões publicadas (rollback) ----------
+async function abrirVersoes(processoId) {
+    estado.processoVersoes = processoId;
+    const dialogo = document.getElementById("dialog-versoes");
+    try {
+        const dados = await buscarJSON(`/api/orq/processos/${processoId}/versoes`);
+        document.getElementById("versoes-processo").textContent = dados.nome;
+        document.getElementById("corpo-versoes").innerHTML = dados.versoes.map((v) => `
+            <tr>
+                <td><strong>v${escapar(v.versao)}</strong>${v.versao === dados.versao_publicada ? ' <span class="tag ok">publicada</span>' : ""}</td>
+                <td class="obs" title="${escapar(v.sha256)}">#${escapar(v.sha256.slice(0, 10))}</td>
+                <td>${escapar(dataHoraCurta(v.criado_em))}</td>
+                <td>${v.versao === dados.versao_publicada ? "" : `<button class="acao" data-publicar="${escapar(v.versao)}">Publicar esta</button>`}</td>
+            </tr>`).join("");
+        document.getElementById("corpo-versoes-maquinas").innerHTML = dados.maquinas.length ? dados.maquinas.map((m) => `
+            <tr>
+                <td>${escapar(m.maquina)}</td>
+                <td>v${escapar(m.versao || "—")}</td>
+                <td><span class="badge" style="--cor:${m.em_dia ? "#1FA463" : "#E0A400"}"><span class="ponto"></span>${m.em_dia ? "em dia" : "atualiza no próximo job"}</span></td>
+                <td>${escapar(haQuanto(m.atualizado_em))}</td>
+            </tr>`).join("")
+            : `<tr><td colspan="4" class="vazio">Nenhuma máquina rodou este robô ainda.</td></tr>`;
+        if (!dialogo.open) dialogo.showModal();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+document.getElementById("corpo-versoes")?.addEventListener("click", async (evento) => {
+    const botao = evento.target.closest("[data-publicar]");
+    if (!botao) return;
+    const versao = botao.dataset.publicar;
+    if (!confirm(`Publicar a versão ${versao}? As máquinas passam a usá-la no próximo job.`)) return;
+    try {
+        await enviarJSON(`/api/orq/processos/${estado.processoVersoes}/versoes/${encodeURIComponent(versao)}/publicar`, {});
+        avisar(`Versão ${versao} publicada.`, "ok");
+        await carregar();
+        await abrirVersoes(estado.processoVersoes);
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+// ---------- tela e agente da máquina ----------
+const SITUACAO_COMANDO = {
+    pendente: ["aguardando o agente", "#8A8378"], enviado: ["em execução", "#E0A400"],
+    concluido: ["concluído", "#1FA463"], falhou: ["falhou", "#C0392B"], expirado: ["expirou", "#8A8378"],
+};
+
+async function carregarComandos() {
+    const nome = estado.maquinaAberta;
+    if (!nome) return;
+    const dados = await buscarJSON(`/api/orq/maquinas/${encodeURIComponent(nome)}/comandos`);
+    const maquina = estado.maquinas.find((m) => m.nome === nome) || {};
+    document.getElementById("maquina-versao").textContent = maquina.versao_agente
+        ? `Agente ${maquina.versao_agente} · Lagoa ${dados.versao_lagoa}`
+        : `Lagoa ${dados.versao_lagoa} · o agente informa a versão ao reconectar.`;
+    const ultimoPrint = dados.comandos.find((c) => c.tipo === "print_tela" && c.tem_imagem);
+    const tela = document.getElementById("maquina-tela");
+    const fonte = ultimoPrint ? `/api/orq/comandos/${ultimoPrint.id}/imagem` : "";
+    if (tela.dataset.fonte !== fonte) {
+        tela.dataset.fonte = fonte;
+        tela.innerHTML = fonte ? `<a href="${fonte}" target="_blank" rel="noopener"><img src="${fonte}" alt="Tela da máquina ${escapar(nome)}"></a>
+            <span class="obs">capturada ${escapar(haQuanto(ultimoPrint.concluido_em))}</span>` : "";
+    }
+    document.getElementById("corpo-comandos").innerHTML = dados.comandos.length ? dados.comandos.map((c) => {
+        const [rotulo, cor] = SITUACAO_COMANDO[c.status] || [c.status, "#8A8378"];
+        return `<tr>
+            <td>${escapar(c.rotulo)}</td>
+            <td><span class="badge" style="--cor:${cor}"><span class="ponto"></span>${rotulo}</span></td>
+            <td class="obs">${escapar(c.resultado?.mensagem || "—")}</td>
+            <td>${escapar(haQuanto(c.criado_em))}</td>
+        </tr>`;
+    }).join("") : `<tr><td colspan="4" class="vazio">Nenhum comando enviado ainda.</td></tr>`;
+}
+
+async function abrirMaquina(nome) {
+    estado.maquinaAberta = nome;
+    document.getElementById("maquina-nome").textContent = nome;
+    document.getElementById("maquina-tela").innerHTML = "";
+    document.getElementById("maquina-tela").dataset.fonte = "";
+    const dialogo = document.getElementById("dialog-maquina");
+    try {
+        await carregarComandos();
+        if (!dialogo.open) dialogo.showModal();
+    } catch (erro) {
+        avisar(erro.message);
+        return;
+    }
+    clearInterval(estado.timerComandos);
+    estado.timerComandos = setInterval(() => {
+        if (!dialogo.open) { clearInterval(estado.timerComandos); estado.maquinaAberta = null; return; }
+        carregarComandos().catch(() => { /* tenta de novo no próximo ciclo */ });
+    }, 2000);
+}
+
+document.getElementById("dialog-maquina")?.addEventListener("click", async (evento) => {
+    const botao = evento.target.closest("[data-comando]");
+    if (!botao || !estado.maquinaAberta) return;
+    const tipo = botao.dataset.comando;
+    if (tipo !== "print_tela" && !confirm(`${botao.textContent} em ${estado.maquinaAberta}? Se houver um job rodando, o agente espera ele terminar.`)) return;
+    try {
+        await enviarJSON(`/api/orq/maquinas/${encodeURIComponent(estado.maquinaAberta)}/comandos`, { tipo });
+        avisar("Comando enviado. O agente executa na próxima consulta (entre um job e outro).", "ok");
+        await carregarComandos();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
 
 // ---------- licença ----------
 function dataCurta(iso) {
@@ -835,6 +1485,9 @@ const TITULOS = {
     auditoria: ["Auditoria", "Histórico de ações da Lagoa"],
     usuarios: ["Usuários", "Pessoas, papéis e permissões de acesso"],
     licenca: ["Licença", "Plano da instalação, máquinas e validade"],
+    integracoes: ["Integrações", "Avisos, gatilhos por evento e chaves de API"],
+    aprovacoes: ["Aprovações", "Decisões que os robôs aguardam para continuar"],
+    resultados: ["Resultados", "Tempo e dinheiro que as automações devolveram ao time"],
 };
 
 // ---------- avisos (no lugar do alert(), que trava a tela) ----------
@@ -872,6 +1525,9 @@ function trocarAba(aba) {
     document.getElementById("resumo")?.classList.toggle("oculto", aba !== "jobs");
     if (el.painelDesempenho) el.painelDesempenho.classList.toggle("oculto", aba !== "jobs");
     if (aba === "agendamentos") aplicarVisaoAgenda();
+    if (aba === "integracoes") carregarIntegracoes();
+    if (aba === "aprovacoes") carregarAprovacoes();
+    if (aba === "resultados") carregarRoi();
     document.querySelectorAll(".sidebar-nav .nav-item[data-secao]").forEach((i) =>
         i.classList.toggle("ativo", i.dataset.secao === aba));
     const titulo = TITULOS[aba];
@@ -1258,15 +1914,20 @@ function renderAutomacoes() {
             : "";
         const qtdVars = Object.keys(p.variaveis || {}).length;
         const btnVariaveis = `<button class="acao" onclick="abrirVariaveis(${Number(p.id)})">Variáveis${qtdVars ? ` (${qtdVars})` : ""}</button>`;
+        const pub = (estado.publicacao?.processos || {})[p.id];
+        const versao = pub
+            ? `<div class="obs">v${escapar(pub.versao || "—")}${pub.maquinas ? ` · ${pub.em_dia}/${pub.maquinas} máquina(s) em dia` : " · nenhuma máquina rodou ainda"}</div>`
+            : "";
+        const btnVersoes = pub ? `<button class="acao" onclick="abrirVersoes(${Number(p.id)})">Versões</button>` : "";
         return `
         <tr>
-            <td>${escapar(p.nome)}</td>
+            <td>${escapar(p.nome)}${versao}</td>
             <td>${escapar(p.descricao || "—")}</td>
             <td class="obs">${escapar(p.fluxo || "")}</td>
             <td>${Number(p.usa_navegador) ? "sim" : "não"}</td>
             <td>${origemTxt}</td>
             <td>${btnVariaveis}</td>
-            <td>${btnAtualizar}<button class="acao perigo" onclick="removerAutomacao('${escapar(p.nome)}')">Remover</button></td>
+            <td>${btnVersoes}${btnAtualizar}<button class="acao perigo" onclick="removerAutomacao('${escapar(p.nome)}')">Remover</button></td>
         </tr>`;
     }).join("");
 }
@@ -1402,7 +2063,7 @@ function renderAssets() {
             <td>${escapar(a.nome)}</td>
             <td>${escapar(a.usuario || "—")}</td>
             <td class="num">${escapar(a.valor ?? "")}</td>
-            <td>${escapar(a.tipo || "segredo")}</td>
+            <td>${escapar(ROTULO_TIPO_ASSET[a.tipo] || a.tipo || "segredo")}</td>
             <td class="num">${a.versao ?? 1}</td>
             <td>${escapar(a.descricao || "—")}</td>
             <td>
@@ -1466,18 +2127,22 @@ const ROTULO_PERMISSOES = {
     "pacotes.instalar": "Instalar automações",
     "relatorios.ver": "Ver relatórios",
     "sistema.configurar": "Configurar sistema",
+    "integracoes.gerir": "Gerenciar integrações",
+    "aprovacoes.decidir": "Aprovar ou rejeitar pedidos dos robôs",
 };
 const PERFIS_ACESSO = {
     Administrador: Object.keys(ROTULO_PERMISSOES),
     Operador: ["painel.ver", "jobs.ver", "jobs.disparar"],
-    Supervisor: ["painel.ver", "jobs.ver", "jobs.cancelar", "jobs.retry", "relatorios.ver"],
+    Supervisor: ["painel.ver", "jobs.ver", "jobs.cancelar", "jobs.retry", "relatorios.ver",
+        "aprovacoes.decidir"],
     Agendador: ["painel.ver", "processos.ver", "triggers.gerir"],
     "Gestor de filas": ["painel.ver", "jobs.ver", "filas.gerir", "filas.itens_gerir"],
     "Gestor de credenciais": ["painel.ver", "assets.ler", "assets.gerir", "assets.rotacionar",
         "credenciais.ler", "credenciais.rotacionar", "auditoria.ver"],
     Auditor: ["painel.ver", "jobs.ver", "auditoria.ver", "auditoria.exportar", "relatorios.ver"],
     "Gestor de dispositivos": ["painel.ver", "jobs.ver", "jobs.cancelar", "maquinas.gerir"],
-    Desenvolvedor: ["painel.ver", "processos.ver", "processos.gerir", "pdd.gerir", "pacotes.instalar"],
+    Desenvolvedor: ["painel.ver", "processos.ver", "processos.gerir", "pdd.gerir", "pacotes.instalar",
+        "integracoes.gerir"],
     "Somente leitura": ["painel.ver", "jobs.ver", "processos.ver", "relatorios.ver"],
 };
 
@@ -1785,6 +2450,22 @@ async function rotacionarAsset(nome) {
     }
 }
 
+const ROTULO_TIPO_ASSET = { segredo: "segredo", texto: "texto", totp: "código 2FA", externo: "cofre externo" };
+const DICA_TIPO_ASSET = {
+    totp: ["segredo base32 ou otpauth://…", "Cole o segredo que o site mostra ao configurar o 2FA (o texto por trás do QR Code). O robô usa agente.totp(\"nome\") e recebe só o código de 6 dígitos — o segredo não sai da Lagoa."],
+    externo: ["azure://cofre/segredo ou hashicorp://caminho#campo", "O valor fica no cofre da empresa e é buscado na hora (Azure Key Vault ou HashiCorp Vault). Configure o acesso no .env da Lagoa (COFRE_AZURE_* ou COFRE_HASHICORP_*)."],
+};
+
+function atualizarDicaAsset() {
+    const dica = DICA_TIPO_ASSET[el.asTipo.value];
+    el.asValor.placeholder = dica ? dica[0] : "valor/senha";
+    el.asValor.style.width = dica ? "300px" : "150px";
+    const texto = document.getElementById("as-dica");
+    texto.textContent = dica ? dica[1] : "";
+    texto.classList.toggle("oculto", !dica);
+}
+el.asTipo?.addEventListener("change", atualizarDicaAsset);
+
 async function criarAsset(evento) {
     evento.preventDefault();
     const corpo = {
@@ -1798,6 +2479,7 @@ async function criarAsset(evento) {
     try {
         await enviarJSON("/api/orq/assets", corpo);
         el.formAsset.reset();
+        atualizarDicaAsset();
         carregar();
     } catch (erro) {
         avisar("Falha ao salvar asset: " + erro.message);
@@ -2360,6 +3042,7 @@ if (el.dispositivos) {
             editar: editarMaquina,
             instalador: (nome) => baixarInstalador(nome),
             remover: removerMaquina,
+            comandos: abrirMaquina,
         };
         const acao = acoes[botao.dataset.maq];
         if (acao) acao(botao.dataset.nome);

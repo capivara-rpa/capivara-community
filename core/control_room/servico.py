@@ -493,20 +493,31 @@ def criar_job(
     maquina_id: int | None = None,
     requisito_tag: str | None = None,
     mensagem: str | None = None,
+    entrada: dict[str, Any] | None = None,
+    origem: str | None = None,
 ) -> dict[str, Any]:
     """Dispara um novo job (status ``pendente``) para um processo.
 
     - ``maquina_id``: direciona o job para uma máquina específica.
     - ``requisito_tag``: exige que a máquina que pegar o job tenha essa tag (pool).
+    - ``entrada``: dados do evento que disparou o job (webhook, arquivo, e-mail, API);
+      chegam ao robô no parâmetro ``entrada`` (ou ``agente.entrada()``).
+    - ``origem``: de onde veio (``painel``, ``api:<chave>``, ``webhook:<id>``...).
     """
     tag = requisito_tag.strip() if isinstance(requisito_tag, str) and requisito_tag.strip() else None
+    if entrada is not None and not isinstance(entrada, dict):
+        raise ValueError("A entrada do job precisa ser um objeto JSON.")
+    entrada_json = json.dumps(entrada, ensure_ascii=False, default=str) if entrada else None
     with conectar() as conexao:
         cursor = conexao.execute(
             """
-            INSERT INTO jobs (processo_id, maquina_id, requisito_tag, status, mensagem, criado_em)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO jobs
+                (processo_id, maquina_id, requisito_tag, status, mensagem, criado_em,
+                 entrada, origem)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (processo_id, maquina_id, tag, JOB_PENDENTE, mensagem, agora_iso()),
+            (processo_id, maquina_id, tag, JOB_PENDENTE, mensagem, agora_iso(),
+             entrada_json, origem),
         )
         job_id = int(cursor.lastrowid or 0)
     logger.info(f"[lagoa] job #{job_id} criado para o processo {processo_id}")
@@ -623,7 +634,12 @@ def concluir_job(job_id: int, sucesso: bool, mensagem: str | None = None) -> dic
         logger.info(f"[lagoa] job #{job_id} encerrado após cancelamento")
     else:
         logger.info(f"[lagoa] job #{job_id} → {JOB_ROTULO.get(status, status)}")
-    return obter_job(job_id)
+    job = obter_job(job_id)
+    if job and not cancelado:
+        from core.control_room import integracoes
+
+        integracoes.notificar_job(job)
+    return job
 
 
 # ----------------------------------------------------------------------
@@ -1387,7 +1403,23 @@ def documento_pdd(fluxo_id: int) -> dict[str, Any] | None:
 # ----------------------------------------------------------------------
 ASSET_SEGREDO = "segredo"
 ASSET_TEXTO = "texto"
-ASSET_TIPOS = (ASSET_SEGREDO, ASSET_TEXTO)
+ASSET_TOTP = "totp"  # segredo do 2FA; o robô recebe só o código atual
+ASSET_EXTERNO = "externo"  # referência a Azure Key Vault / HashiCorp Vault
+ASSET_TIPOS = (ASSET_SEGREDO, ASSET_TEXTO, ASSET_TOTP, ASSET_EXTERNO)
+_ASSET_CIFRADOS = (ASSET_SEGREDO, ASSET_TOTP)
+
+
+def _validar_valor_asset(tipo: str, valor: str) -> str:
+    """Confere segredos TOTP e referências externas antes de gravar."""
+    if tipo == ASSET_TOTP:
+        from core.rpa.totp import ler_segredo_totp
+
+        ler_segredo_totp(valor)
+    elif tipo == ASSET_EXTERNO:
+        from core.control_room import cofre_externo
+
+        return cofre_externo.validar_referencia(valor)
+    return valor
 
 ACAO_CRIAR = "criar"
 ACAO_LER = "ler"
@@ -1549,7 +1581,8 @@ def criar_asset(
     tipo = (tipo or (ASSET_SEGREDO if secreto else ASSET_TEXTO)).lower()
     if tipo not in ASSET_TIPOS:
         tipo = ASSET_SEGREDO if secreto else ASSET_TEXTO
-    secreto = tipo == ASSET_SEGREDO
+    secreto = tipo in _ASSET_CIFRADOS
+    valor = _validar_valor_asset(tipo, valor)
     valor_guardado = cofre.cifrar(valor) if secreto else valor
     momento = agora_iso()
     existente = obter_asset_por_nome(nome)
@@ -1604,6 +1637,7 @@ def rotacionar_asset(
     if not existente:
         return None
     secreto = bool(existente["secreto"])
+    novo_valor = _validar_valor_asset(existente.get("tipo") or "", novo_valor)
     valor_guardado = cofre.cifrar(novo_valor) if secreto else novo_valor
     nova_versao = int(existente.get("versao") or 1) + 1
     momento = agora_iso()
@@ -1684,6 +1718,23 @@ def obter_asset(
         return None
     if asset["secreto"]:
         asset["valor"] = cofre.decifrar(asset["valor"])
+    if asset.get("tipo") == ASSET_TOTP:
+        from core.rpa.totp import gerar_codigo_totp, segundos_para_trocar_totp
+
+        segredo = asset["valor"]
+        asset["valor"] = gerar_codigo_totp(segredo)
+        asset["valido_por"] = segundos_para_trocar_totp(segredo)
+    elif asset.get("tipo") == ASSET_EXTERNO:
+        from core.control_room import cofre_externo
+
+        try:
+            asset["valor"] = cofre_externo.resolver(asset["valor"])
+        except cofre_externo.ErroCofreExterno as erro:
+            registrar_auditoria(
+                ACAO_LER, recurso=f"asset:{nome}", ator=ator, resultado="erro",
+                detalhe=f"cofre externo: {erro}"[:300], ip=ip, user_agent=user_agent,
+            )
+            raise
     if auditar:
         registrar_auditoria(
             ACAO_LER, recurso=f"asset:{nome}", ator=ator, resultado="ok",
@@ -2149,6 +2200,8 @@ PERMISSOES_PADRAO: dict[str, str] = {
     "auditoria.exportar": "Exportar auditoria em CSV",
     "relatorios.ver": "Ver relatórios e indicadores",
     "sistema.configurar": "Configurar parâmetros do sistema",
+    "integracoes.gerir": "Gerenciar avisos, gatilhos por evento e chaves de API",
+    "aprovacoes.decidir": "Aprovar ou rejeitar pedidos dos robôs",
 }
 
 
@@ -2647,6 +2700,18 @@ def resumo() -> dict[str, Any]:
     }
 
 
+def _contar_aprovacoes_pendentes() -> int:
+    from core.control_room import aprovacoes
+
+    return aprovacoes.contar_pendentes()
+
+
+def _resumo_publicacao() -> dict[str, Any]:
+    from core.control_room import comandos, publicacao
+
+    return {"processos": publicacao.resumo_por_processo(), "versao_lagoa": comandos.versao_da_lagoa()}
+
+
 def montar_painel() -> dict[str, Any]:
     """Payload completo consumido pela Lagoa."""
     return {
@@ -2667,6 +2732,8 @@ def montar_painel() -> dict[str, Any]:
             for fila in _listar_filas_brutas()
         },
         "alertas": listar_alertas(),
+        "aprovacoes_pendentes": _contar_aprovacoes_pendentes(),
+        "publicacao": _resumo_publicacao(),
         "sla": {
             "limite_segundos": LIMITE_JOB_SEGUNDOS,
             "rotulos": {
@@ -2733,7 +2800,8 @@ def revisao() -> str:
                  FROM (SELECT ativo, nome FROM filas ORDER BY id)) AS fa,
               (SELECT COUNT(*) FROM usuarios) AS nu,
               (SELECT COUNT(*) FROM papeis) AS np,
-              (SELECT COALESCE(MAX(COALESCE(ultima_execucao, '')), '') FROM triggers) AS tt
+              (SELECT COALESCE(MAX(COALESCE(ultima_execucao, '')), '') FROM triggers) AS tt,
+              (SELECT COUNT(*) || ':' || COALESCE(SUM(status = 'pendente'), 0) FROM aprovacoes) AS apr
             """
         ).fetchone()
     return ":".join(str(linha[chave]) for chave in linha.keys())

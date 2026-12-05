@@ -9,6 +9,8 @@ import os
 import tempfile
 
 _DIRETORIO_TMP = tempfile.mkdtemp(prefix="rpa-testes-")
+# Pasta de dados de teste: anexos, gatilhos, pacotes e saídas não tocam o data/ real.
+os.environ["RPA_PASTA_DADOS"] = os.path.join(_DIRETORIO_TMP, "dados")
 os.environ["BANCO_MONITOR"] = os.path.join(_DIRETORIO_TMP, "monitor.db")
 os.environ["BANCO_ORQUESTRADOR"] = os.path.join(_DIRETORIO_TMP, "orquestrador.db")
 os.environ["VAULT_CHAVE"] = "senha-de-teste-do-template"

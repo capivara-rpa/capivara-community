@@ -18,7 +18,10 @@ Exemplo::
 from __future__ import annotations
 
 import inspect
+import re
+import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from loguru import logger
@@ -42,6 +45,8 @@ class Robo:
         self.nome = nome
         self._headless = headless
         self.navegador = navegador
+        # Caminho do print tirado na última falha (o agente envia para a Lagoa).
+        self.print_do_erro: Path | None = None
         if navegador is None and criar_navegador:
             from core.rpa.browser import Navegador as NavegadorReal
 
@@ -79,20 +84,53 @@ class Robo:
         parametros = set(inspect.signature(funcao).parameters)
         extras = {chave: valor for chave, valor in kwargs.items() if chave in parametros}
 
+        self.print_do_erro = None
         try:
             funcionou = funcao(navegador=self.navegador, **extras)
         except ErroCriticoRPA as erro:
             logger.critical(f"Fluxo '{nome_fluxo}' interrompido (erro crítico): {erro}")
+            self._capturar_print_erro(nome_fluxo)
             return False
         except Exception as erro:  # noqa: BLE001
             logger.critical(f"Fluxo '{nome_fluxo}' falhou: {erro}")
+            self._capturar_print_erro(nome_fluxo)
             return False
         else:
             if funcionou is False:
                 logger.error(f"Fluxo '{nome_fluxo}' retornou falha (False).")
+                self._capturar_print_erro(nome_fluxo)
                 return False
             logger.success(f"✓ Fluxo concluído com sucesso: {nome_fluxo}")
             return True
+
+    def _capturar_print_erro(self, nome_fluxo: str) -> Path | None:
+        """Tira um print no momento da falha (nunca levanta erro)."""
+        from settings.parametros import PASTA_OUTPUT, PRINT_NO_ERRO, PRINT_TELA_INTEIRA_NO_ERRO
+
+        if not PRINT_NO_ERRO:
+            return None
+        nome = re.sub(r"[^A-Za-z0-9_-]+", "-", nome_fluxo).strip("-") or "fluxo"
+        destino = PASTA_OUTPUT / "erros" / f"{time.strftime('%Y%m%d_%H%M%S')}_{nome}.png"
+        try:
+            driver = getattr(self.navegador, "_driver", None)
+            if driver is not None:
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                driver.save_screenshot(str(destino))
+            elif PRINT_TELA_INTEIRA_NO_ERRO:
+                from core.rpa.tela import capturar_tela_inteira
+
+                if capturar_tela_inteira(destino) is None:
+                    return None
+            else:
+                return None
+        except Exception as erro:  # noqa: BLE001 - print é bônus, não pode quebrar o robô
+            logger.warning(f"Não foi possível tirar o print do erro: {erro}")
+            return None
+        if destino.is_file():
+            self.print_do_erro = destino
+            logger.warning(f"Print do erro salvo: {destino}")
+            return destino
+        return None
 
     def finalizar(self) -> None:
         """Fecha o navegador e finaliza o robô."""

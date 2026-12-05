@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=12">
+    <link rel="stylesheet" href="estilo.css?v=19">
 </head>
 <body>
     <div class="layout">
@@ -29,6 +29,12 @@
                         <button type="button" class="nav-link" data-secao="jobs">
                             <span class="nav-icon">▤</span>
                             <span class="nav-texto">Lagoa</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="resultados">
+                        <button type="button" class="nav-link" data-secao="resultados">
+                            <span class="nav-icon">📈</span>
+                            <span class="nav-texto">Resultados</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="dispositivos">
@@ -77,6 +83,19 @@
                         <button type="button" class="nav-link" data-secao="usuarios">
                             <span class="nav-icon">👤</span>
                             <span class="nav-texto">Usuários</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="aprovacoes">
+                        <button type="button" class="nav-link" data-secao="aprovacoes">
+                            <span class="nav-icon">✋</span>
+                            <span class="nav-texto">Aprovações</span>
+                            <span class="nav-contador oculto" id="contador-aprovacoes">0</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="integracoes">
+                        <button type="button" class="nav-link" data-secao="integracoes">
+                            <span class="nav-icon">🔗</span>
+                            <span class="nav-texto">Integrações</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="licenca">
@@ -354,6 +373,22 @@
                                     <button type="submit" class="botao-primario">Instalar do Git</button>
                                     <span class="dica">Repositório <strong>público</strong> com <code>rpa.json</code> na raiz.</span>
                                 </form>
+                                <form class="form-linha" id="form-captura">
+                                    <input type="file" id="cap-arquivo" accept=".json,application/json" style="min-width:240px">
+                                    <input type="text" id="cap-nome" placeholder="nome do robô (opcional)" style="width:180px">
+                                    <button type="submit" class="botao-primario">Gerar robô da captura</button>
+                                    <span class="dica">JSON exportado pela extensão <strong>Capivara Captura</strong>: cada elemento vira um passo.</span>
+                                </form>
+                                <div id="captura-previa" class="captura-previa oculto">
+                                    <div class="captura-topo">
+                                        <strong id="cap-titulo"></strong>
+                                        <span class="obs" id="cap-resumo"></span>
+                                        <button type="button" class="botao-secundario" id="cap-baixar">Baixar .zip</button>
+                                        <button type="button" class="botao-primario" id="cap-instalar">Instalar na Lagoa</button>
+                                        <button type="button" class="acao" id="cap-fechar">Fechar</button>
+                                    </div>
+                                    <pre id="cap-codigo"></pre>
+                                </div>
                                 <div class="form-linha">
                                     <button type="button" class="botao-secundario" onclick="verificarAtualizacoes()">Verificar atualizações agora</button>
                                     <span class="dica">Automações marcadas como <strong>Auto</strong> são checadas periodicamente no Git.</span>
@@ -492,13 +527,16 @@
                     <input type="text" id="as-nome" placeholder="nome (ex.: portal)" required style="width:160px">
                     <input type="text" id="as-usuario" placeholder="usuário (opcional)" style="width:150px">
                     <input type="text" id="as-valor" placeholder="valor/senha" required style="width:150px">
-                    <select id="as-tipo" style="width:110px">
+                    <select id="as-tipo" style="width:150px">
                         <option value="segredo">segredo</option>
                         <option value="texto">texto</option>
+                        <option value="totp">código 2FA (TOTP)</option>
+                        <option value="externo">cofre externo</option>
                     </select>
                     <input type="text" id="as-desc" placeholder="descrição (opcional)" style="width:160px">
                     <button type="submit" class="botao-primario">Salvar</button>
                 </form>
+                <p class="dica oculto" id="as-dica"></p>
                 <div class="tabela-envolucro">
                     <table class="tabela">
                         <thead>
@@ -536,6 +574,143 @@
                     </table>
                 </div>
             </div>
+
+                            <div class="painel-aba oculto" id="aba-resultados">
+                                <div class="barra-acoes roi-barra">
+                                    <div class="segmentado" role="group" aria-label="Período" id="roi-periodo">
+                                        <button type="button" class="botao-secundario" data-dias="7">7 dias</button>
+                                        <button type="button" class="botao-secundario ativo" data-dias="30">30 dias</button>
+                                        <button type="button" class="botao-secundario" data-dias="90">90 dias</button>
+                                        <button type="button" class="botao-secundario" data-dias="365">12 meses</button>
+                                    </div>
+                                    <form class="form-linha roi-custo" id="form-roi-custo">
+                                        <label for="roi-custo-hora">Custo da hora de uma pessoa (R$)</label>
+                                        <input type="text" inputmode="decimal" id="roi-custo-hora" placeholder="ex.: 45,00" style="width:110px">
+                                        <button type="submit" class="botao-secundario">Salvar</button>
+                                    </form>
+                                </div>
+                                <div class="roi-cartoes" id="roi-cartoes"></div>
+                                <p class="dica oculto" id="roi-sem-minutos"></p>
+                                <section class="roi-grafico">
+                                    <h4 class="subtitulo">Horas economizadas por dia</h4>
+                                    <div id="roi-serie" class="roi-serie"></div>
+                                </section>
+                                <div class="barra-acoes" style="margin-top:24px;justify-content:space-between;align-items:flex-end">
+                                    <div>
+                                        <h4 class="subtitulo">Por automação</h4>
+                                        <span class="dica">Informe quantos minutos uma pessoa leva para fazer <strong>uma unidade</strong> do trabalho (um item da fila ou uma execução).</span>
+                                    </div>
+                                    <button type="button" class="botao-primario" id="roi-salvar-minutos">Salvar minutos</button>
+                                </div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela tabela-roi">
+                                        <thead><tr><th>Automação</th><th>Min. por unidade</th><th>Execuções</th><th>Sucesso</th><th>Unidades</th><th>Horas economizadas</th><th>Valor</th></tr></thead>
+                                        <tbody id="corpo-roi"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="painel-aba oculto" id="aba-aprovacoes">
+                                <div class="barra-acoes">
+                                    <div>
+                                        <h4 class="subtitulo">Aguardando decisão</h4>
+                                        <span class="dica">O robô pausa com <code>agente.pedir_aprovacao("...")</code> e continua com a sua resposta. Sem resposta até o prazo, vale como "não".</span>
+                                    </div>
+                                </div>
+                                <div class="lista-aprovacoes" id="lista-aprovacoes"></div>
+                                <div class="barra-acoes" style="margin-top:28px">
+                                    <div><h4 class="subtitulo">Histórico</h4></div>
+                                </div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Pedido</th><th>Automação</th><th>Decisão</th><th>Quem</th><th>Quando</th></tr></thead>
+                                        <tbody id="corpo-aprovacoes"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="painel-aba oculto" id="aba-integracoes">
+                                <div class="barra-acoes">
+                                    <div>
+                                        <h4 class="subtitulo">Avisos</h4>
+                                        <span class="dica">Quando um job falha, passa do SLA, termina ou pede aprovação, avise por e-mail, Teams, Slack ou webhook (ex.: Capivara Cloud).</span>
+                                    </div>
+                                </div>
+                                <form class="form-linha" id="form-aviso">
+                                    <input type="text" id="av-nome" placeholder="nome (ex.: Time de operação)" required style="width:190px">
+                                    <select id="av-canal">
+                                        <option value="email">E-mail</option>
+                                        <option value="teams">Teams</option>
+                                        <option value="slack">Slack</option>
+                                        <option value="webhook">Webhook</option>
+                                    </select>
+                                    <input type="text" id="av-destino" placeholder="e-mails, separados por vírgula" required style="width:260px">
+                                    <select id="av-processo"><option value="">todas as automações</option></select>
+                                    <input type="text" id="av-segredo" placeholder="segredo HMAC (opcional)" style="width:170px" class="oculto">
+                                    <span class="checks-eventos" id="av-eventos"></span>
+                                    <button type="submit" class="botao-primario">Criar aviso</button>
+                                </form>
+                                <p class="dica oculto" id="av-smtp-aviso">Para avisos por e-mail, configure <code>SMTP_SERVIDOR</code>, <code>SMTP_USUARIO</code> e <code>SMTP_SENHA</code> no .env da Lagoa.</p>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Aviso</th><th>Canal</th><th>Eventos</th><th>Último envio</th><th>Ações</th></tr></thead>
+                                        <tbody id="corpo-avisos"></tbody>
+                                    </table>
+                                </div>
+
+                                <div class="barra-acoes" style="margin-top:28px">
+                                    <div>
+                                        <h4 class="subtitulo">Gatilhos por evento</h4>
+                                        <span class="dica">Disparam uma automação sozinhos: chamada de webhook, arquivo novo numa pasta ou e-mail novo. Os dados chegam ao robô em <code>entrada</code>.</span>
+                                    </div>
+                                </div>
+                                <form class="form-linha" id="form-gatilho">
+                                    <input type="text" id="gt-nome" placeholder="nome (ex.: Notas por e-mail)" required style="width:190px">
+                                    <select id="gt-tipo">
+                                        <option value="webhook">Webhook</option>
+                                        <option value="pasta">Pasta</option>
+                                        <option value="email">E-mail (IMAP)</option>
+                                    </select>
+                                    <select id="gt-processo" required></select>
+                                    <input type="text" id="gt-tag" placeholder="tag da máquina (opcional)" style="width:160px">
+                                    <span class="gt-campos" data-tipo="pasta">
+                                        <input type="text" id="gt-pasta" placeholder="pasta no servidor (ex.: /dados/entrada)" style="width:240px">
+                                        <input type="text" id="gt-padrao" placeholder="padrão (ex.: *.pdf)" style="width:120px">
+                                    </span>
+                                    <span class="gt-campos" data-tipo="email">
+                                        <input type="text" id="gt-servidor" placeholder="servidor IMAP" style="width:160px">
+                                        <input type="text" id="gt-usuario" placeholder="usuário" style="width:160px">
+                                        <input type="password" id="gt-senha" placeholder="senha" style="width:130px" autocomplete="new-password">
+                                        <input type="text" id="gt-filtro" placeholder="assunto contém (opcional)" style="width:170px">
+                                    </span>
+                                    <button type="submit" class="botao-primario">Criar gatilho</button>
+                                </form>
+                                <div id="gatilho-novo" class="token-box oculto"></div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Gatilho</th><th>Tipo</th><th>Automação</th><th>Disparos</th><th>Status</th><th>Ações</th></tr></thead>
+                                        <tbody id="corpo-gatilhos-evento"></tbody>
+                                    </table>
+                                </div>
+
+                                <div class="barra-acoes" style="margin-top:28px">
+                                    <div>
+                                        <h4 class="subtitulo">Chaves de API</h4>
+                                        <span class="dica">Para outro sistema (ex.: Capivara Cloud) disparar jobs: <code>POST /api/orq/jobs</code> com <code>Authorization: Bearer &lt;chave&gt;</code> e <code>{"processo": "nome", "entrada": {...}}</code>.</span>
+                                    </div>
+                                </div>
+                                <form class="form-linha" id="form-chave">
+                                    <input type="text" id="ch-nome" placeholder="nome (ex.: Capivara Cloud)" required style="width:220px">
+                                    <button type="submit" class="botao-primario">Criar chave</button>
+                                </form>
+                                <div id="chave-nova" class="token-box oculto"></div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Chave</th><th>Permissões</th><th>Último uso</th><th>Criada</th><th>Ações</th></tr></thead>
+                                        <tbody id="corpo-chaves"></tbody>
+                                    </table>
+                                </div>
+                            </div>
 
                             <div class="painel-aba oculto" id="aba-licenca">
                                 <div class="barra-acoes">
@@ -746,6 +921,51 @@
         </form>
     </dialog>
 
+    <dialog id="dialog-versoes" class="modal modal-larga">
+        <div class="job-detalhe">
+            <div class="modal-topo">
+                <h3>Versões · <span id="versoes-processo">—</span></h3>
+                <button type="button" class="acao" data-fechar="dialog-versoes">Fechar</button>
+            </div>
+            <p class="dica">Os agentes baixam a versão <strong>publicada</strong> antes de cada job. Para voltar atrás, publique uma versão anterior.</p>
+            <div class="tabela-envolucro">
+                <table class="tabela">
+                    <thead><tr><th>Versão</th><th>Conteúdo</th><th>Guardada em</th><th></th></tr></thead>
+                    <tbody id="corpo-versoes"></tbody>
+                </table>
+            </div>
+            <h4 class="subtitulo" style="margin-top:18px">Em cada máquina</h4>
+            <div class="tabela-envolucro">
+                <table class="tabela">
+                    <thead><tr><th>Máquina</th><th>Versão</th><th>Situação</th><th>Conferido</th></tr></thead>
+                    <tbody id="corpo-versoes-maquinas"></tbody>
+                </table>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="dialog-maquina" class="modal modal-larga">
+        <div class="job-detalhe">
+            <div class="modal-topo">
+                <h3>Máquina · <span id="maquina-nome">—</span></h3>
+                <button type="button" class="acao" data-fechar="dialog-maquina">Fechar</button>
+            </div>
+            <p class="dica" id="maquina-versao"></p>
+            <div class="modal-acoes" style="justify-content:flex-start">
+                <button type="button" class="botao-primario" data-comando="print_tela">Ver a tela agora</button>
+                <button type="button" class="botao-secundario" data-comando="reiniciar_agente">Reiniciar o agente</button>
+                <button type="button" class="botao-secundario" data-comando="atualizar_agente">Atualizar o agente</button>
+            </div>
+            <div id="maquina-tela" class="maquina-tela"></div>
+            <div class="tabela-envolucro">
+                <table class="tabela">
+                    <thead><tr><th>Comando</th><th>Situação</th><th>Resultado</th><th>Quando</th></tr></thead>
+                    <tbody id="corpo-comandos"></tbody>
+                </table>
+            </div>
+        </div>
+    </dialog>
+
     <dialog id="dialog-instalador" class="modal">
         <div class="job-detalhe">
             <div class="modal-topo">
@@ -816,6 +1036,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=12"></script>
+    <script src="painel.js?v=19"></script>
 </body>
 </html>

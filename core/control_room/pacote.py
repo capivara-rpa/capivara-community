@@ -215,8 +215,48 @@ def instalar_zip(
             usa_navegador=bool(manifest.get("usa_navegador", False)),
         )
 
+    _guardar_versao(processo, destino_robo, manifest)
     logger.success(f"[pacote] robô '{nome}' v{manifest.get('versao', '')} instalado em {destino_robo}")
     return {"nome": nome, "versao": manifest.get("versao", ""), "pasta": str(destino_robo), "processo": processo}
+
+
+def _guardar_versao(processo: dict[str, Any] | None, pasta: Path, manifest: dict[str, Any]) -> None:
+    """Guarda o pacote instalado como versão para os agentes (nunca derruba a instalação)."""
+    if not processo or not processo.get("id"):
+        return
+    try:
+        from core.control_room import publicacao
+
+        publicacao.registrar_versao(int(processo["id"]), pasta, str(manifest.get("versao") or ""))
+    except Exception as erro:  # noqa: BLE001
+        logger.warning(f"[pacote] não foi possível guardar a versão de '{pasta.name}': {erro}")
+
+
+def sincronizar_zip(dados: bytes, nome: str, pasta_robos: str | Path | None = None) -> Path:
+    """Extrai o pacote publicado na pasta local de robôs do agente (sem mexer no catálogo).
+
+    Troca atômica: um job que ainda usa a pasta antiga continua até o fim; o ``.venv``
+    do robô é preservado.
+    """
+    nome = str(nome or "").strip().lower()
+    if not NOME_VALIDO.match(nome):
+        raise ValueError(f"Nome de robô inválido: {nome!r}")
+    destino_base = Path(pasta_robos or PASTA_ROBOS)
+    destino_base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="rpa-sync-", dir=destino_base) as tmp:
+        pasta = Path(tmp) / nome
+        pasta.mkdir()
+        with zipfile.ZipFile(io.BytesIO(dados)) as zipado:
+            for info in zipado.infolist():
+                if info.is_dir() or _membro_inseguro(info.filename):
+                    continue
+                alvo = pasta / info.filename.replace("\\", "/")
+                alvo.parent.mkdir(parents=True, exist_ok=True)
+                alvo.write_bytes(zipado.read(info))
+        _validar_entrada(pasta, _carregar_manifesto(pasta))
+        resultado = _instalar_arquivos(pasta, destino_base, nome)
+    _garantir_importavel(destino_base)
+    return resultado
 
 
 def _fluxo_do_pacote(nome: str, manifest: dict[str, Any]) -> str:
@@ -362,7 +402,33 @@ def _instalar_do_diretorio(
         raise ValueError(
             f"Robô '{nome}' já instalado. Use 'Atualizar' ou remova app/robos/{nome}."
         )
+    _instalar_arquivos(origem_pasta, destino_base, nome)
+    _garantir_importavel(destino_base)
+    processo = servico.criar_processo(
+        nome=nome,
+        descricao=str(manifest.get("descricao") or ""),
+        fluxo=_fluxo_do_pacote(nome, manifest),
+        usa_navegador=bool(manifest.get("usa_navegador", False)),
+        origem=origem,
+        origem_ref=origem_ref,
+        commit_sha=commit_sha,
+    )
+    _guardar_versao(processo, destino_robo, manifest)
+    logger.success(f"[pacote] robô '{nome}' v{manifest.get('versao', '')} instalado em {destino_robo}")
+    return {
+        "nome": nome,
+        "versao": manifest.get("versao", ""),
+        "pasta": str(destino_robo),
+        "processo": processo,
+        "origem": origem,
+        "origem_ref": origem_ref,
+        "commit_sha": commit_sha,
+    }
 
+
+def _instalar_arquivos(origem_pasta: Path, destino_base: Path, nome: str) -> Path:
+    """Copia a pasta do robô para ``destino_base/nome`` trocando de forma atômica."""
+    destino_robo = destino_base / nome
     # Troca atômica: tudo acontece dentro de PASTA_ROBOS (mesmo volume), então
     # rename não cruza dispositivos. Um job em execução continua lendo a pasta
     # antiga até terminar; o próximo já pega a nova.
@@ -397,27 +463,7 @@ def _instalar_do_diretorio(
         shutil.rmtree(staging, ignore_errors=True)
         shutil.rmtree(backup, ignore_errors=True)
         shutil.rmtree(venv_guardado, ignore_errors=True)
-
-    _garantir_importavel(destino_base)
-    processo = servico.criar_processo(
-        nome=nome,
-        descricao=str(manifest.get("descricao") or ""),
-        fluxo=_fluxo_do_pacote(nome, manifest),
-        usa_navegador=bool(manifest.get("usa_navegador", False)),
-        origem=origem,
-        origem_ref=origem_ref,
-        commit_sha=commit_sha,
-    )
-    logger.success(f"[pacote] robô '{nome}' v{manifest.get('versao', '')} instalado em {destino_robo}")
-    return {
-        "nome": nome,
-        "versao": manifest.get("versao", ""),
-        "pasta": str(destino_robo),
-        "processo": processo,
-        "origem": origem,
-        "origem_ref": origem_ref,
-        "commit_sha": commit_sha,
-    }
+    return destino_robo
 
 
 def instalar_git(

@@ -47,6 +47,7 @@ def _montar_agente(cfg: dict):
     )
     agente._job_atual = {"id": cfg.get("job_id")} if cfg.get("job_id") else None
     agente._item_atual = cfg.get("item")
+    agente._entrada_atual = cfg.get("entrada") or {}
     return agente
 
 
@@ -63,8 +64,16 @@ def executar(cfg: dict) -> dict:
         try:
             if cfg.get("usa_navegador"):
                 robo.iniciar()
-            ok = robo.executar_fluxo(cfg["nome"], funcao, agente=agente, item=cfg.get("item"))
+            ok = robo.executar_fluxo(
+                cfg["nome"],
+                funcao,
+                agente=agente,
+                item=cfg.get("item"),
+                entrada=cfg.get("entrada") or {},
+            )
         finally:
+            if robo.print_do_erro:
+                resultado["print"] = str(robo.print_do_erro)
             robo.finalizar()
         resultado["sucesso"] = bool(ok)
         resultado["mensagem"] = "Executado com sucesso" if ok else "Fluxo retornou falha"

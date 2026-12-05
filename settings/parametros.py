@@ -284,6 +284,17 @@ VAULT_ARQUIVO_CHAVE = PASTA_DATA / "vault.key"
 # ``VAULT_CHAVE`` a partir dele.
 VAULT_USAR_KEYRING = _como_bool(os.getenv("VAULT_USAR_KEYRING"), False)
 
+# Cofre externo: credenciais da Lagoa do tipo "externo" guardam só a referência
+# (azure://<cofre>/<segredo> ou hashicorp://<caminho>#<campo>) e o valor é buscado
+# na hora da leitura, com cache curto.
+COFRE_AZURE_TENANT_ID = os.getenv("COFRE_AZURE_TENANT_ID", "").strip()
+COFRE_AZURE_CLIENT_ID = os.getenv("COFRE_AZURE_CLIENT_ID", "").strip()
+COFRE_AZURE_CLIENT_SECRET = os.getenv("COFRE_AZURE_CLIENT_SECRET", "")
+COFRE_HASHICORP_URL = os.getenv("COFRE_HASHICORP_URL", os.getenv("VAULT_ADDR", "")).strip()
+COFRE_HASHICORP_TOKEN = os.getenv("COFRE_HASHICORP_TOKEN", os.getenv("VAULT_TOKEN", ""))
+COFRE_HASHICORP_NAMESPACE = os.getenv("COFRE_HASHICORP_NAMESPACE", "").strip()
+COFRE_EXTERNO_CACHE_SEGUNDOS = int(os.getenv("COFRE_EXTERNO_CACHE_SEGUNDOS", "300") or 300)
+
 # ----------------------------------------------------------------------
 # Pacotes de robôs (.zip) enviados para a Lagoa
 # ----------------------------------------------------------------------
@@ -306,6 +317,15 @@ INSTALAR_DEPENDENCIAS = _como_bool(os.getenv("RPA_INSTALAR_DEPENDENCIAS"), True)
 # (no mesmo processo), útil só para depuração. O binário empacotado do
 # agente sempre roda no mesmo processo (não há interpretador para chamar).
 AGENTE_ISOLAR_ROBOS = _como_bool(os.getenv("AGENTE_ISOLAR_ROBOS"), True)
+# Antes de cada job o agente confere se a Lagoa publicou outra versão do robô e,
+# se sim, baixa o pacote para a sua PASTA_ROBOS (false = robôs só locais).
+AGENTE_SINCRONIZAR_ROBOS = _como_bool(os.getenv("AGENTE_SINCRONIZAR_ROBOS"), True)
 # De quanto em quanto tempo (s) o agente pergunta à Lagoa se o job em
 # execução foi cancelado.
 AGENTE_INTERVALO_CANCELAMENTO = _como_int(os.getenv("AGENTE_INTERVALO_CANCELAMENTO"), 5)
+
+# Print automático quando um fluxo falha (vai para o detalhe do job na Lagoa).
+# Com navegador: captura do navegador. Sem navegador, a tela inteira só se
+# PRINT_TELA_INTEIRA_NO_ERRO=true (robôs de dados/API não precisam).
+PRINT_NO_ERRO = _como_bool(os.getenv("PRINT_NO_ERRO"), True)
+PRINT_TELA_INTEIRA_NO_ERRO = _como_bool(os.getenv("PRINT_TELA_INTEIRA_NO_ERRO"), False)

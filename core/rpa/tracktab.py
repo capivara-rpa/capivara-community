@@ -200,6 +200,170 @@ def combinar(*caminhos: str | Path) -> dict[str, Elemento]:
     return combinados
 
 
+# --------------------------------------------------------------------------- gerar robô
+
+_CAMPOS_DE_TEXTO = {"input", "textarea"}
+_PALAVRAS_SENHA = ("senha", "password", "passwd", "pin")
+
+
+def _identificador(texto: str, padrao: str = "elemento") -> str:
+    """'E-mail do usuário' -> 'e_mail_do_usuario' (seguro para Python)."""
+    import re
+    import unicodedata
+
+    sem_acento = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
+    limpo = re.sub(r"[^a-zA-Z0-9]+", "_", sem_acento).strip("_").lower()[:40].strip("_")
+    if not limpo:
+        limpo = padrao
+    return f"_{limpo}" if limpo[0].isdigit() else limpo
+
+
+def _linha_segura(texto: str) -> str:
+    return " ".join(str(texto or "").split())[:80]
+
+
+def montar_robo(dados: dict[str, Any], nome: str | None = None) -> dict[str, str]:
+    """Monta os arquivos de um robô a partir de um export da Capivara Captura.
+
+    Devolve ``{"rpa.json": ..., "main.py": ..., "README.md": ...}``. A ordem dos
+    elementos é a ordem da captura: campos (``input``/``textarea``) viram
+    ``escrever_texto`` com o valor vindo de ``entrada``; ``select`` vira
+    ``selecionar_opcao``; o resto vira ``clicar_elemento``. Campos de senha leem o
+    valor do cofre da Lagoa (``agente.asset``), nunca do código.
+    """
+    itens = [e for e in (dados or {}).get("elements") or [] if isinstance(e, dict)]
+    itens = [e for e in itens if e.get("relativeXpath") or e.get("customPath") or e.get("fullXpath")]
+    if not itens:
+        raise ErroRPA("A captura não tem elementos com seletor.")
+    pagina = str(dados.get("page") or "").strip()
+    titulo = _linha_segura(dados.get("title") or "") or "página capturada"
+    robo = _identificador(nome or dados.get("title") or "robo_capturado", "robo_capturado").strip("_")
+    robo = robo or "robo_capturado"
+
+    constantes: list[str] = []
+    passos: list[str] = []
+    campos: list[str] = []
+    segredos: list[str] = []
+    usados: Counter[str] = Counter()
+    for item in itens:
+        rotulo = _linha_segura(item.get("name") or item.get("text") or item.get("tag") or "elemento")
+        base = _identificador(rotulo)
+        usados[base] += 1
+        chave = base if usados[base] == 1 else f"{base}_{usados[base]}"
+        constante = f"SEL_{chave.lstrip('_').upper()}"
+        seletor = item.get("relativeXpath") or item.get("customPath") or item.get("fullXpath")
+        constantes.append(f"{constante} = {seletor!r}  # {item.get('tag') or '?'} · {rotulo}")
+        tag = str(item.get("tag") or "").lower()
+        if tag in _CAMPOS_DE_TEXTO and any(p in chave for p in _PALAVRAS_SENHA):
+            asset = f"{robo}_{chave.lstrip('_')}"
+            segredos.append(asset)
+            passos.append(
+                f"    navegador.escrever_texto({constante}, agente.asset({asset!r}) if agente else \"\", "
+                f"descricao={rotulo!r})"
+            )
+        elif tag in _CAMPOS_DE_TEXTO:
+            campos.append(chave)
+            passos.append(
+                f"    navegador.escrever_texto({constante}, str(dados.get({chave!r}, \"\")), "
+                f"descricao={rotulo!r})"
+            )
+        elif tag == "select":
+            campos.append(chave)
+            passos.append(
+                f"    navegador.selecionar_opcao({constante}, texto=str(dados.get({chave!r}, \"\")))"
+            )
+        else:
+            passos.append(f"    navegador.clicar_elemento({constante}, descricao={rotulo!r})")
+
+    titulo_doc = titulo.replace("\\", "/").replace('"', "'")
+    exemplo = ", ".join(f"{c!r}: \"...\"" for c in campos)
+    main = f'''"""Robô gerado pela Capivara Captura a partir de: {titulo_doc}.
+
+Revise os passos, ajuste as esperas se a página for lenta e publique na Lagoa.
+Os valores dos campos chegam em ``entrada`` (webhook, API, gatilho ou fila); as
+senhas vêm do cofre da Lagoa.
+"""
+
+from loguru import logger
+
+URL = {pagina!r}
+
+# Seletores capturados (relativo → custom → completo)
+{chr(10).join(constantes)}
+
+
+def rodar(navegador=None, agente=None, entrada=None, item=None):
+    """Executa a sequência capturada.
+
+    Exemplo de entrada: {{{exemplo}}}
+    """
+    dados = dict(entrada or {{}})
+    if item is not None:
+        dados.update(item.get("dados") or {{}})
+    logger.info({"Abrindo " + titulo!r})
+    navegador.abrir_url(URL)
+{chr(10).join(passos)}
+    logger.success("Sequência capturada concluída")
+    return True
+'''
+    manifesto = {
+        "nome": robo,
+        "versao": "0.1.0",
+        "descricao": f"Gerado da Capivara Captura: {titulo}",
+        "entrada": "main.py",
+        "funcao": "rodar",
+        "usa_navegador": True,
+    }
+    leia = [
+        f"# {robo}",
+        "",
+        f"Gerado pela Capivara Captura a partir de **{titulo}** ({pagina or 'sem URL'}).",
+        "",
+        f"- {len(itens)} passo(s) capturado(s).",
+        f"- Campos lidos de `entrada`: {', '.join(f'`{c}`' for c in campos) or 'nenhum'}.",
+        f"- Credenciais esperadas no cofre da Lagoa: {', '.join(f'`{s}`' for s in segredos) or 'nenhuma'}.",
+        "",
+        "Para publicar: compacte esta pasta em .zip e envie na aba **Automações** da Lagoa.",
+    ]
+    return {
+        "rpa.json": json.dumps(manifesto, ensure_ascii=False, indent=2) + "\n",
+        "main.py": main,
+        "README.md": "\n".join(leia) + "\n",
+    }
+
+
+def zip_do_robo(arquivos: dict[str, str]) -> bytes:
+    """Compacta os arquivos de :func:`montar_robo` num .zip pronto para a Lagoa."""
+    import io
+    import zipfile
+
+    memoria = io.BytesIO()
+    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as zipado:
+        for caminho, conteudo in arquivos.items():
+            zipado.writestr(caminho, conteudo)
+    return memoria.getvalue()
+
+
+def gerar_robo(
+    caminho_export: str | Path, destino: str | Path, nome: str | None = None
+) -> Path:
+    """Gera a pasta de um robô a partir de um export da Capivara Captura.
+
+    Exemplo::
+
+        from core.rpa import tracktab
+
+        pasta = tracktab.gerar_robo("capivara-captura.json", "robos/", nome="emitir-nota")
+    """
+    arquivos = montar_robo(_ler_export(caminho_export), nome)
+    pasta = Path(destino) / json.loads(arquivos["rpa.json"])["nome"]
+    pasta.mkdir(parents=True, exist_ok=True)
+    for caminho, conteudo in arquivos.items():
+        (pasta / caminho).write_text(conteudo, encoding="utf-8")
+    logger.success(f"Robô gerado em {pasta}")
+    return pasta
+
+
 __all__ = [
     "Elemento",
     "TIPOS",
@@ -212,4 +376,7 @@ __all__ = [
     "exportar_csv",
     "resumo",
     "combinar",
+    "montar_robo",
+    "zip_do_robo",
+    "gerar_robo",
 ]

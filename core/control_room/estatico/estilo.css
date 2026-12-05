@@ -160,7 +160,22 @@ h1, h2, h3, h4, h5, h6 {
 
 .sidebar-nav {
     flex: 1;
+    min-height: 0;          /* deixa o flex encolher e a lista rolar */
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 16px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.sidebar-nav::-webkit-scrollbar { width: 6px; }
+.sidebar-nav::-webkit-scrollbar-track { background: transparent; }
+.sidebar-nav::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
+.sidebar-nav::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
+
+.sidebar-topo,
+.sidebar-rodape {
+    flex-shrink: 0;
 }
 
 .nav-lista {
@@ -2167,3 +2182,102 @@ input[type="file"]::file-selector-button:hover {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: none; }
 }
+
+/* ---------- Integrações ---------- */
+.checks-eventos { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12.5px; }
+.checks-eventos label { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+.gt-campos { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.erro-linha { color: var(--perigo, #C0392B); font-size: 11.5px; margin-top: 3px; max-width: 320px; }
+.token-valor { display: block; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--fundo-alt, rgba(0,0,0,.05)); font-family: "JetBrains Mono", monospace; font-size: 12px; word-break: break-all; }
+.job-entrada { grid-column: 1 / -1; margin-top: 4px; }
+.job-entrada summary { cursor: pointer; font-size: 12.5px; color: var(--texto-2, #6B6357); }
+.job-entrada pre { margin-top: 6px; padding: 10px; border-radius: 8px; background: var(--fundo-alt, rgba(0,0,0,.05)); font-size: 12px; overflow: auto; max-height: 240px; }
+.job-anexos { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-top: 6px; }
+.job-anexos .rotulo { width: 100%; }
+.job-anexos img { max-width: 320px; max-height: 200px; border-radius: 8px; border: 1px solid var(--borda, #EAE3D8); box-shadow: 0 6px 16px -10px rgba(0,0,0,.4); }
+
+/* ---------- aprovações ---------- */
+.nav-contador {
+    margin-left: auto;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #E0A400;
+    color: #0E1411;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.lista-aprovacoes { display: grid; gap: 12px; }
+.cartao-aprovacao {
+    border: 1px solid var(--card-border);
+    border-left: 4px solid #E0A400;
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: grid;
+    gap: 10px;
+    background: var(--card-bg);
+}
+.cartao-aprovacao header { display: grid; gap: 4px; }
+.cartao-aprovacao header strong { font-size: 15px; }
+.cartao-aprovacao .detalhe { margin: 0; white-space: pre-wrap; color: var(--text-secondary); }
+.cartao-aprovacao textarea {
+    width: 100%;
+    resize: vertical;
+    font: inherit;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--card-border);
+    background: transparent;
+    color: inherit;
+}
+.cartao-aprovacao footer { display: flex; align-items: center; gap: 10px; }
+.cartao-aprovacao footer .obs { margin-right: auto; }
+
+/* ---------- resultados (ROI) ---------- */
+.roi-barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.roi-custo { align-items: center; }
+.roi-custo label { font-size: 13px; color: var(--text-secondary); }
+.roi-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
+.roi-cartao {
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    background: var(--card-bg);
+    display: grid;
+    gap: 4px;
+}
+.roi-cartao .rotulo { font-size: 13px; color: var(--text-secondary); }
+.roi-cartao .valor { font-size: 28px; font-weight: 700; color: var(--text-primary); }
+.roi-cartao.destaque .valor { font-size: 40px; }
+.roi-cartao.destaque { border-left: 4px solid var(--primary); }
+.roi-grafico { border: 1px solid var(--card-border); border-radius: 12px; padding: 14px 16px; background: var(--card-bg); }
+.roi-serie svg { width: 100%; height: auto; display: block; }
+.roi-serie .grade { stroke: var(--card-border); stroke-width: 1; }
+.roi-serie .eixo { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.roi-serie .coluna { fill: var(--primary); }
+.roi-serie .alvo:hover .coluna { fill: var(--primary-hover); }
+.tabela-roi .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tabela-roi .roi-minutos { width: 80px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--card-border); background: transparent; color: inherit; font: inherit; text-align: right; }
+.roi-barra-h { display: flex; align-items: center; gap: 8px; min-width: 180px; }
+.roi-barra-h span { display: block; height: 10px; min-width: 0; border-radius: 0 4px 4px 0; background: var(--primary); }
+.roi-barra-h em { font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- robô a partir da Capivara Captura ---------- */
+.captura-previa { border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg); margin: 4px 0 16px; overflow: hidden; }
+.captura-topo { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--card-border); flex-wrap: wrap; }
+.captura-topo .obs { margin-right: auto; }
+.captura-previa pre { margin: 0; padding: 14px; max-height: 360px; overflow: auto; font-family: "JetBrains Mono", monospace; font-size: 12px; line-height: 1.5; }
+
+/* ---------- versões publicadas e tela da máquina ---------- */
+.tag.ok { background: rgba(31, 164, 99, 0.16); color: var(--success); }
+.tag.atencao { background: rgba(224, 164, 0, 0.18); color: #9A6B00; }
+[data-theme="dark"] .tag.atencao { color: #F0C24B; }
+.maquina-tela { display: grid; gap: 6px; margin: 12px 0; }
+.maquina-tela:empty { display: none; }
+.maquina-tela img { max-width: 100%; max-height: 420px; border-radius: 10px; border: 1px solid var(--card-border); display: block; }
+#corpo-dispositivos td:last-child { white-space: normal; min-width: 260px; }
+#corpo-dispositivos td:last-child .acao { margin: 2px 0; }

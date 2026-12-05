@@ -350,7 +350,120 @@ CREATE TABLE IF NOT EXISTS licenca (
     atualizado_em   TEXT
 );
 
+CREATE TABLE IF NOT EXISTS configuracoes (
+    chave TEXT PRIMARY KEY,
+    valor TEXT
+);
+
+CREATE TABLE IF NOT EXISTS avisos (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome        TEXT    NOT NULL,
+    canal       TEXT    NOT NULL,
+    destino     TEXT    NOT NULL,
+    eventos     TEXT    NOT NULL,
+    processo_id INTEGER,
+    segredo     TEXT,
+    ativo       INTEGER NOT NULL DEFAULT 1,
+    ultimo_envio TEXT,
+    ultimo_erro TEXT,
+    envios      INTEGER NOT NULL DEFAULT 0,
+    criado_em   TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tokens_api (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome        TEXT    NOT NULL,
+    token_hash  TEXT    NOT NULL UNIQUE,
+    permissoes  TEXT    NOT NULL,
+    ativo       INTEGER NOT NULL DEFAULT 1,
+    ultimo_uso  TEXT,
+    criado_em   TEXT    NOT NULL,
+    criado_por  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gatilhos_evento (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome          TEXT    NOT NULL,
+    tipo          TEXT    NOT NULL,
+    processo_id   INTEGER NOT NULL,
+    maquina_id    INTEGER,
+    requisito_tag TEXT,
+    config        TEXT    NOT NULL DEFAULT '{}',
+    token_hash    TEXT,
+    ativo         INTEGER NOT NULL DEFAULT 1,
+    disparos      INTEGER NOT NULL DEFAULT 0,
+    ultima_verificacao TEXT,
+    ultimo_erro   TEXT,
+    criado_em     TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS gatilhos_vistos (
+    gatilho_id INTEGER NOT NULL,
+    chave      TEXT    NOT NULL,
+    criado_em  TEXT    NOT NULL,
+    PRIMARY KEY (gatilho_id, chave)
+);
+
+CREATE TABLE IF NOT EXISTS aprovacoes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id        INTEGER,
+    processo_nome TEXT,
+    maquina       TEXT,
+    titulo        TEXT    NOT NULL,
+    detalhe       TEXT,
+    status        TEXT    NOT NULL DEFAULT 'pendente',
+    comentario    TEXT,
+    decidido_por  TEXT,
+    criado_em     TEXT    NOT NULL,
+    decidido_em   TEXT,
+    expira_em     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS anexos (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id     INTEGER NOT NULL,
+    tipo       TEXT    NOT NULL DEFAULT 'print',
+    nome       TEXT    NOT NULL,
+    caminho    TEXT    NOT NULL,
+    criado_em  TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS comandos_maquina (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id   INTEGER NOT NULL,
+    tipo         TEXT    NOT NULL,
+    status       TEXT    NOT NULL DEFAULT 'pendente',
+    resultado    TEXT,
+    criado_por   TEXT,
+    criado_em    TEXT    NOT NULL,
+    concluido_em TEXT
+);
+
+CREATE TABLE IF NOT EXISTS maquina_robos (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id    INTEGER NOT NULL,
+    processo_id   INTEGER NOT NULL,
+    versao        TEXT,
+    sha256        TEXT,
+    atualizado_em TEXT    NOT NULL,
+    UNIQUE (maquina_id, processo_id)
+);
+
+CREATE TABLE IF NOT EXISTS processo_versoes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    processo_id INTEGER NOT NULL,
+    versao      TEXT    NOT NULL,
+    arquivo     TEXT    NOT NULL,
+    sha256      TEXT    NOT NULL,
+    criado_por  TEXT,
+    criado_em   TEXT    NOT NULL,
+    UNIQUE (processo_id, versao)
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
+CREATE INDEX IF NOT EXISTS idx_aprovacoes_status ON aprovacoes (status);
+CREATE INDEX IF NOT EXISTS idx_anexos_job ON anexos (job_id);
+CREATE INDEX IF NOT EXISTS idx_comandos_maquina ON comandos_maquina (maquina_id, status);
 CREATE INDEX IF NOT EXISTS idx_jobs_maquina ON jobs (maquina_id);
 CREATE INDEX IF NOT EXISTS idx_maquinas_nome ON maquinas (nome);
 CREATE INDEX IF NOT EXISTS idx_itens_fila_status ON itens_fila (fila_id, status);
@@ -362,14 +475,20 @@ CREATE INDEX IF NOT EXISTS idx_auditoria_recurso ON auditoria (recurso);
 
 # Colunas adicionadas depois (migração simples para bancos já existentes)
 _COLUNAS_EXTRA = {
-    "jobs": [("requisito_tag", "TEXT"), ("item_id", "INTEGER")],
+    "jobs": [
+        ("requisito_tag", "TEXT"),
+        ("item_id", "INTEGER"),
+        ("entrada", "TEXT"),
+        ("origem", "TEXT"),
+        ("sla_avisado", "INTEGER NOT NULL DEFAULT 0"),
+    ],
     "itens_fila": [("prioridade", "INTEGER")],
     "fluxos_pdd": [
         ("tipo", "TEXT"),
         ("pessoas", "INTEGER NOT NULL DEFAULT 0"),
         ("tempo", "TEXT"),
     ],
-    "maquinas": [("token_hash", "TEXT")],
+    "maquinas": [("token_hash", "TEXT"), ("versao_agente", "TEXT")],
     "filas": [("ativo", "INTEGER NOT NULL DEFAULT 1"), ("rr", "INTEGER NOT NULL DEFAULT 0")],
     "triggers": [
         ("expressao", "TEXT"),
@@ -393,6 +512,8 @@ _COLUNAS_EXTRA = {
         ("auto_atualizar", "INTEGER NOT NULL DEFAULT 0"),
         ("ultima_atualizacao", "TEXT"),
         ("ultimo_erro", "TEXT"),
+        ("minutos_manual", "REAL"),
+        ("versao_publicada", "TEXT"),
     ],
 }
 
@@ -618,6 +739,11 @@ SELECT j.*,
 def apagar_tudo() -> None:
     """Remove máquinas, processos, jobs, triggers, assets, filas e identidade."""
     with conectar() as conexao:
+        for tabela in (
+            "configuracoes", "avisos", "tokens_api", "gatilhos_evento", "gatilhos_vistos",
+            "aprovacoes", "anexos", "comandos_maquina", "processo_versoes", "maquina_robos",
+        ):
+            conexao.execute(f"DELETE FROM {tabela}")  # noqa: S608 - nomes fixos
         conexao.execute("DELETE FROM licenca")
         conexao.execute("DELETE FROM fluxos_pdd")
         conexao.execute("DELETE FROM congelamentos")

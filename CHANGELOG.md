@@ -103,3 +103,24 @@ releases estáveis ficam no repositório oficial.
   opcional `pip install "capivara-rpa[sapgui]"`.
 - Commits oficiais: [`3f91f7b`](https://github.com/capivara-rpa/capivara/commit/3f91f7b) e
   [`2f93a64`](https://github.com/capivara-rpa/capivara/commit/2f93a64) (`main`).
+
+## 2026-12-05 — Release 2.2.0: Lagoa de janeiro
+
+- **Robôs publicados nos agentes**: cada instalação vira uma versão; o agente baixa
+  sozinho a versão publicada antes do job (conferindo o sha256 e mantendo o `.venv`) e
+  informa a versão em uso. Voltar para uma versão anterior é um clique (Automações →
+  Versões).
+- **Tela e agente** (Dispositivos): ver a tela da máquina agora, reiniciar e atualizar o
+  agente; o painel mostra quem está com o agente desatualizado.
+- **Integrações**: avisos por e-mail, Teams, Slack ou webhook assinado (falha, SLA,
+  conclusão, aprovação); chaves de API `capi_` para disparar jobs com `entrada`;
+  gatilhos por webhook, pasta monitorada e e-mail (IMAP).
+- **Print automático** quando o robô falha, anexado ao job.
+- **Aprovação humana**: `agente.pedir_aprovacao("...")` pausa o robô até alguém decidir
+  na aba Aprovações.
+- **Resultados (ROI)**: horas e reais economizados por automação.
+- **Código 2FA (TOTP)** e **cofre externo** (Azure Key Vault e HashiCorp Vault) como tipos
+  de credencial; na lib, `gerar_codigo_totp` e `capturar_tela_inteira`.
+- **Robô a partir da Capivara Captura**: `tracktab.gerar_robo` e o botão em Automações.
+- Commits oficiais: [`2cb01e8`](https://github.com/capivara-rpa/capivara/commit/2cb01e8) a
+  [`75f8f2b`](https://github.com/capivara-rpa/capivara/commit/75f8f2b) (`main`).

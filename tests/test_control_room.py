@@ -362,7 +362,8 @@ def test_toda_rota_post_tem_permissao_mapeada():
     recursos = _prefixos_post_da_lagoa()
     assert {"jobs", "maquinas", "itens", "usuarios"} <= recursos  # a leitura funcionou
 
-    publicas = {"login", "logout"}  # tratadas antes da checagem de sessão
+    # tratadas antes da checagem de sessão; o webhook de entrada se autentica pelo token da URL
+    publicas = {"login", "logout", "webhooks"}
     so_agente = {"agente"}  # protegidas por token de máquina
     prefixos = [prefixo for prefixo, _, _ in servidor_orq._PERMISSOES_POR_PREFIXO]
     sem_regra = []

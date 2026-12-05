@@ -519,6 +519,30 @@ def meu_fluxo(agente):
   automaticamente (`core/logger.py`). O painel exporta CSV
   (`GET /api/orq/auditoria/exportar`) e expurga os antigos
   (`POST /api/orq/auditoria/expurgar`; retenção `RETENCAO_AUDITORIA_DIAS`).
+- **Código 2FA (tipo `totp`)**: guarde o segredo do autenticador (base32 ou
+  `otpauth://totp/...`). O robô chama `agente.totp("banco_2fa")` (ou `agente.asset`) e
+  recebe só o código de 6 dígitos atual — o segredo não sai da Lagoa.
+- **Cofre externo (tipo `externo`)**: o valor é uma referência buscada na hora, com cache
+  de `COFRE_EXTERNO_CACHE_SEGUNDOS`: `azure://<key-vault>/<segredo>[/<versao>]`
+  (`COFRE_AZURE_TENANT_ID`/`CLIENT_ID`/`CLIENT_SECRET`) ou
+  `hashicorp://<caminho-da-api>#<campo>`, ex.: `secret/data/erp#senha`
+  (`COFRE_HASHICORP_URL`/`TOKEN`/`NAMESPACE`). Falha do cofre responde 502 e fica na auditoria.
+
+## 🔑 Código 2FA (TOTP) — `from core.rpa import gerar_codigo_totp` (`core/rpa/totp.py`)
+
+| Função | O que faz |
+|---|---|
+| `gerar_codigo_totp(segredo, momento=None)` | Código atual do autenticador (RFC 6238; SHA1/256/512, 6–8 dígitos) |
+| `segundos_para_trocar_totp(segredo, momento=None)` | Quantos segundos o código atual ainda vale |
+| `ler_segredo_totp(segredo)` | Valida e interpreta base32 ou `otpauth://totp/...` (`ValueError` se inválido) |
+
+```python
+from core.rpa import gerar_codigo_totp, segundos_para_trocar_totp
+
+if segundos_para_trocar_totp(SEGREDO) < 5:   # evita digitar um código quase vencido
+    esperar(5)
+preencher_campo("#codigo", gerar_codigo_totp(SEGREDO))
+```
 
 ---
 
@@ -733,6 +757,16 @@ seguranca.mascarar_segredo("123456")   # '****56'
 | `esperar_arquivo(caminho, tempo_max=60)` / `esperar_pasta(...)` | Aguarda aparecer |
 | `notificar_desktop(titulo, mensagem)` / `tocar_som()` | Aviso nativo |
 
+## 📸 Tela — `from core.rpa import capturar_tela_inteira` (`core/rpa/tela.py`)
+
+| Função | O que faz |
+|---|---|
+| `capturar_tela_inteira(destino=None, tempo_max=20)` | PNG da tela inteira (macOS `screencapture`, Windows PowerShell, Linux gnome-screenshot/import/scrot); `None` sem sessão gráfica |
+
+Quando um fluxo falha, o `Robo` já tira um print sozinho (do navegador; da tela inteira
+com `PRINT_TELA_INTEIRA_NO_ERRO=true`) e o agente anexa ao job na Lagoa
+(`PRINT_NO_ERRO=false` desliga).
+
 ## 🔔 Notificações — `from core.rpa import notificacoes` (`core/rpa/notificacoes.py`)
 
 | Função | O que faz |
@@ -838,7 +872,17 @@ for lote in variaveis.dividir_em_lotes(registros, 100):
 | `dados` (`core/rpa/dados.py`) | `renomear_colunas`, `remover_duplicados`, `preencher_vazios`, `substituir_valores`, `ordenar_df`, `selecionar_colunas`, `dividir_df`, `amostrar_df`, `resumo_estatistico`, `dataframe_para_markdown`, `tratar_datas`, `calcular_percentual`, `pivotar`, `derreter` |
 | `api` (`core/rpa/api.py`) | `ClienteAPI.api_patch/api_head/api_upload/api_download` + `api_put`, `api_delete`, `api_patch`, `api_upload`, `api_download` |
 | `email` (`core/rpa/email.py`) | `enviar_email(..., html=True, cc=, bcc=, responder_para=)`, `enviar_email_html`, `testar_smtp` |
-| `tracktab` (`core/rpa/tracktab.py`) | `obter`, `buscar`, `listar_nomes`, `para_lista`, `exportar_csv`, `resumo`, `combinar` |
+| `tracktab` (`core/rpa/tracktab.py`) | `obter`, `buscar`, `listar_nomes`, `para_lista`, `exportar_csv`, `resumo`, `combinar`, `montar_robo`, `zip_do_robo`, `gerar_robo` |
+
+### Robô a partir da Capivara Captura
+
+`tracktab.gerar_robo("capivara-captura.json", "robos/", nome="emitir-nota")` cria a pasta
+de um robô (`rpa.json`, `main.py`, `README.md`) com os seletores como constantes e um passo
+por elemento, na ordem da captura: `input`/`textarea` → `escrever_texto` com o valor de
+`entrada` (ou do item da fila); `select` → `selecionar_opcao`; o resto → `clicar_elemento`.
+Campos de senha leem do cofre (`agente.asset("<robo>_senha")`). Na Lagoa: aba
+**Automações → Gerar robô da captura** (prévia, baixar .zip ou instalar direto;
+`POST /api/orq/captura/<gerar|zip|instalar>`, permissão `pacotes.instalar`).
 
 ### Navegador (novas ações em `core/rpa/browser.py`)
 

@@ -28,6 +28,7 @@ parâmetros opcionais (o agente injeta o que a função declarar)::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
 import json
 import os
@@ -57,6 +58,7 @@ from core.robo import Robo  # noqa: E402
 from settings.parametros import (  # noqa: E402
     AGENTE_INTERVALO_CANCELAMENTO,
     AGENTE_ISOLAR_ROBOS,
+    AGENTE_SINCRONIZAR_ROBOS,
     LAGOA_TOKEN,
     LAGOA_URL,
     PASTA_ROBOS,
@@ -76,6 +78,20 @@ def resolver_fluxo(caminho: str) -> Callable:
     if not separador or not atributo:
         raise ValueError(f"Fluxo inválido: {caminho!r}. Esperado 'modulo:funcao'.")
     return getattr(importlib.import_module(modulo), atributo)
+
+
+def entrada_do_job(job: dict | None) -> dict:
+    """``entrada`` do job (JSON no banco) como dicionário."""
+    bruto = (job or {}).get("entrada")
+    if not bruto:
+        return {}
+    if isinstance(bruto, dict):
+        return bruto
+    try:
+        dados = json.loads(bruto)
+    except (TypeError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
 
 
 class Agente:
@@ -154,6 +170,24 @@ class Agente:
         )
         return dados.get("credencial")
 
+    def totp(self, nome: str) -> str | None:
+        """Código de verificação em duas etapas (2FA) de uma credencial do tipo TOTP.
+
+        O segredo fica na Lagoa; o robô recebe só o código atual::
+
+            preencher_campo("#codigo", agente.totp("banco_2fa"))
+        """
+        return self.asset(nome)
+
+    def entrada(self) -> dict:
+        """Dados do evento que disparou o job (webhook, arquivo, e-mail, API).
+
+        Dentro de um fluxo::
+
+            arquivo = agente.entrada().get("arquivo")
+        """
+        return dict(getattr(self, "_entrada_atual", None) or {})
+
     def item_atual(self) -> dict | None:
         """Devolve o item da fila sendo processado neste ciclo (ou None).
 
@@ -185,14 +219,221 @@ class Agente:
             return False
         return (dados.get("job") or {}).get("status") == "cancelado"
 
+    def pedir_aprovacao(
+        self,
+        titulo: str,
+        detalhe: str | None = None,
+        tempo_max: float = 24 * 3600,
+        intervalo: float = 10.0,
+    ) -> bool:
+        """Pede a decisão de uma pessoa na Lagoa e espera a resposta.
+
+        Devolve ``True`` se aprovado; ``False`` se rejeitado, expirado ou se o job
+        foi cancelado enquanto esperava. Dentro de um fluxo::
+
+            if not agente.pedir_aprovacao("Pagar R$ 12.000 ao fornecedor X?",
+                                          detalhe="NF 123 · vencimento 10/01"):
+                return False
+
+        Quem tem a permissão "Decidir aprovações" responde na aba Aprovações
+        (e recebe o aviso ``aprovacao_pendente``, se configurado).
+        """
+        job = getattr(self, "_job_atual", None) or {}
+        espera = max(60, int(tempo_max))
+        pedido = self._post(
+            f"/api/orq/agente/{self.maquina}/aprovacao",
+            {"titulo": titulo, "detalhe": detalhe, "job_id": job.get("id"), "expira_segundos": espera},
+        )["aprovacao"]
+        logger.info(f"Aguardando aprovação #{pedido['id']}: {titulo}")
+        limite = time.monotonic() + espera + intervalo
+        while time.monotonic() < limite:
+            try:
+                atual = self._get(f"/api/orq/agente/{self.maquina}/aprovacoes/{pedido['id']}")
+                status = (atual.get("aprovacao") or {}).get("status")
+            except requests.RequestException as erro:
+                logger.warning(f"Falha ao consultar a aprovação (tentando de novo): {erro}")
+                status = "pendente"
+            if status == "aprovado":
+                logger.success(f"Aprovação #{pedido['id']} concedida")
+                return True
+            if status in ("rejeitado", "expirado"):
+                logger.warning(f"Aprovação #{pedido['id']} {status}")
+                return False
+            if self.cancelado():
+                logger.warning("Job cancelado enquanto aguardava aprovação")
+                return False
+            time.sleep(intervalo)
+        logger.warning(f"Aprovação #{pedido['id']} sem resposta no tempo limite")
+        return False
+
+    def enviar_anexo(self, job_id: int, caminho: str | Path, tipo: str = "print") -> bool:
+        """Envia um arquivo (ex.: print do erro) para o detalhe do job na Lagoa."""
+        import base64
+
+        caminho = Path(caminho)
+        if not caminho.is_file():
+            return False
+        try:
+            self._post(
+                f"/api/orq/jobs/{job_id}/anexo",
+                {
+                    "nome": caminho.name,
+                    "tipo": tipo,
+                    "conteudo_base64": base64.b64encode(caminho.read_bytes()).decode(),
+                },
+            )
+        except requests.RequestException as erro:
+            logger.warning(f"Não foi possível enviar o print para a Lagoa: {erro}")
+            return False
+        logger.info(f"Print do erro enviado para o job #{job_id}")
+        return True
+
     def registrar(self) -> None:
         """Registra a máquina na Lagoa."""
         info = f"Python {sys.version.split()[0]}"
         self._post(
             f"/api/orq/agente/{self.maquina}/registrar",
-            {"tags": self.tags, "ip": self._ip, "info": info},
+            {"tags": self.tags, "ip": self._ip, "info": info, "versao_agente": self.versao_agente},
         )
         logger.success(f"Agente registrado como '{self.maquina}' (tag: {self.tags or '-'})")
+
+    @property
+    def versao_agente(self) -> str:
+        if getattr(sys, "frozen", False):
+            from capivara_rpa import __version__
+
+            return f"{__version__}+binario"
+        from core.control_room.comandos import calcular_versao
+
+        return calcular_versao(RAIZ_PROJETO)
+
+    # ------------------------------------------------------------------ robôs publicados
+    def sincronizar_robo(self, job: dict, pasta_robos: Path | None = None) -> bool:
+        """Baixa a versão publicada do robô do job, se a cópia local for outra.
+
+        Devolve ``True`` se atualizou. Falhas de rede não impedem o job: ele roda com
+        a cópia local (se existir) e o aviso fica no log.
+        """
+        pacote = job.get("pacote") or {}
+        if not (pacote.get("nome") and pacote.get("sha256")) or not AGENTE_SINCRONIZAR_ROBOS:
+            return False
+        from core.control_room import pacote as pacotes
+        from core.control_room.publicacao import manifesto_local
+
+        base = Path(pasta_robos or PASTA_ROBOS)
+        pasta = base / pacote["nome"]
+        atualizou = False
+        if manifesto_local(pasta).get("sha256") != pacote["sha256"]:
+            try:
+                resposta = requests.get(
+                    f"{self.base}/api/orq/agente/{self.maquina}/pacotes/{job['processo_id']}",
+                    timeout=120, headers=self._cabecalhos(),
+                )
+                resposta.raise_for_status()
+                if hashlib.sha256(resposta.content).hexdigest() != pacote["sha256"]:
+                    raise ValueError("pacote recebido não confere com o sha256 publicado")
+                pasta = pacotes.sincronizar_zip(resposta.content, pacote["nome"], base)
+            except (requests.RequestException, ValueError, OSError) as erro:
+                logger.warning(f"Não foi possível atualizar o robô '{pacote['nome']}': {erro}")
+                return False
+            (pasta / ".capivara-pacote.json").write_text(
+                json.dumps({"versao": pacote.get("versao"), "sha256": pacote["sha256"]}), encoding="utf-8"
+            )
+            logger.success(f"Robô '{pacote['nome']}' atualizado para a versão {pacote.get('versao')}")
+            atualizou = True
+        try:
+            self._post(
+                f"/api/orq/agente/{self.maquina}/robos",
+                {"processo_id": job["processo_id"], "versao": pacote.get("versao"), "sha256": pacote["sha256"]},
+            )
+        except requests.RequestException:
+            pass
+        return atualizou
+
+    # ------------------------------------------------------------------ comandos do painel
+    def processar_comandos(self, pendentes: list[dict] | None) -> None:
+        """Executa os comandos do painel (ver tela, reiniciar, atualizar)."""
+        for comando in pendentes or []:
+            tipo = comando.get("tipo")
+            reiniciar = False
+            corpo: dict = {"ok": False, "mensagem": ""}
+            try:
+                if tipo == "print_tela":
+                    corpo = self._comando_print()
+                elif tipo == "reiniciar_agente":
+                    corpo, reiniciar = {"ok": True, "mensagem": "Reiniciando o agente."}, True
+                elif tipo == "atualizar_agente":
+                    corpo = self._comando_atualizar()
+                    reiniciar = corpo["ok"]
+                else:
+                    corpo["mensagem"] = f"Comando desconhecido: {tipo}"
+            except Exception as erro:  # noqa: BLE001 - comando nunca derruba o agente
+                corpo = {"ok": False, "mensagem": str(erro)[:300]}
+            logger.info(f"Comando '{tipo}': {corpo.get('mensagem') or ('ok' if corpo.get('ok') else 'falhou')}")
+            try:
+                self._post(f"/api/orq/agente/{self.maquina}/comandos/{comando['id']}", corpo)
+            except requests.RequestException as erro:
+                logger.warning(f"Não foi possível devolver o comando #{comando['id']}: {erro}")
+            if reiniciar:
+                self._reiniciar()
+
+    def _comando_print(self) -> dict:
+        import base64
+
+        from core.rpa.tela import capturar_tela_inteira
+
+        with tempfile.TemporaryDirectory(prefix="capi-tela-") as tmp:
+            caminho = capturar_tela_inteira(Path(tmp) / "tela.png")
+            if caminho is None:
+                return {"ok": False, "mensagem": "Sem sessão gráfica para capturar a tela."}
+            return {
+                "ok": True,
+                "mensagem": "Tela capturada.",
+                "imagem_base64": base64.b64encode(caminho.read_bytes()).decode(),
+            }
+
+    def _comando_atualizar(self, raiz: Path | None = None) -> dict:
+        import io
+        import zipfile
+
+        from core.control_room.comandos import PREFIXOS_CODIGO
+
+        raiz = Path(raiz or RAIZ_PROJETO)
+        if getattr(sys, "frozen", False):
+            return {"ok": False, "mensagem": "Agente em binário: atualize baixando o instalador novo."}
+        if (raiz / ".git").exists():
+            return {"ok": False, "mensagem": "Pasta de desenvolvimento (git): atualize com git pull."}
+        resposta = requests.get(
+            f"{self.base}/api/orq/agente/{self.maquina}/atualizacao", timeout=120, headers=self._cabecalhos()
+        )
+        resposta.raise_for_status()
+        arquivos = 0
+        with zipfile.ZipFile(io.BytesIO(resposta.content)) as zipado:
+            for info in zipado.infolist():
+                nome = info.filename.replace("\\", "/")
+                if info.is_dir() or not nome.startswith(PREFIXOS_CODIGO) or ".." in nome.split("/"):
+                    continue
+                destino = raiz / nome
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                temporario = destino.with_name(destino.name + ".novo")
+                temporario.write_bytes(zipado.read(info))
+                os.replace(temporario, destino)
+                arquivos += 1
+        return {"ok": True, "mensagem": f"{arquivos} arquivo(s) atualizados; reiniciando."}
+
+    def _reiniciar(self) -> None:
+        """Troca o processo atual por um agente novo (mesmos argumentos)."""
+        logger.warning("Reiniciando o agente...")
+        if getattr(sys, "frozen", False):
+            os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+        ambiente_novo = dict(os.environ)
+        ambiente_novo["PYTHONPATH"] = os.pathsep.join(
+            [str(RAIZ_PROJETO), *[c for c in ambiente_novo.get("PYTHONPATH", "").split(os.pathsep) if c]]
+        )
+        os.chdir(RAIZ_PROJETO)
+        os.execve(
+            sys.executable, [sys.executable, "-m", "core.control_room.agente", *sys.argv[1:]], ambiente_novo
+        )
 
     @property
     def _ip(self) -> str:
@@ -207,7 +448,9 @@ class Agente:
         if self.fila:
             return self.ciclo_fila()
 
-        job = self._post(f"/api/orq/agente/{self.maquina}/proximo").get("job")
+        resposta = self._post(f"/api/orq/agente/{self.maquina}/proximo")
+        self.processar_comandos(resposta.get("comandos"))
+        job = resposta.get("job")
         if not job:
             return False
 
@@ -223,6 +466,10 @@ class Agente:
 
     def ciclo_fila(self) -> bool:
         """Consome o próximo item de uma fila como um job (estilo filas de RPA)."""
+        try:
+            self.processar_comandos(self._get(f"/api/orq/agente/{self.maquina}/comandos").get("comandos"))
+        except requests.RequestException:
+            pass
         resposta = self._post(
             f"/api/orq/filas/{quote(self.fila)}/proximo", {"maquina": self.maquina}
         )
@@ -277,10 +524,13 @@ class Agente:
         subprocesso usa o ``.venv`` dele; senão, o Python do agente.
         """
         self._job_atual = job
+        self._entrada_atual = entrada_do_job(job)
+        self.sincronizar_robo(job)
         try:
             return self._executar_fluxo(job, item)
         finally:
             self._job_atual = None
+            self._entrada_atual = None
 
     def _ambiente_do_robo(self, nome: str) -> Path | None:
         """Devolve o interpretador do ``.venv`` do robô (ou None se dispensa)."""
@@ -369,6 +619,7 @@ class Agente:
             "nome": nome,
             "usa_navegador": bool(job.get("usa_navegador")),
             "item": item,
+            "entrada": entrada_do_job(job),
             "job_id": job.get("id"),
             "control_room": self.base,
             "token": self.token,
@@ -411,6 +662,7 @@ class Agente:
                 return False, MENSAGEM_CANCELADO
             if resultado_path.is_file():
                 dados = json.loads(resultado_path.read_text(encoding="utf-8"))
+                self._print_do_erro = dados.get("print")
                 return bool(dados.get("sucesso")), str(dados.get("mensagem") or "")
             return False, f"O robô terminou sem resultado (código {processo.returncode})."
 
@@ -464,6 +716,7 @@ class Agente:
         sucesso = False
         mensagem = ""
         self._job_foi_cancelado = False
+        self._print_do_erro = None
         variaveis = self._variaveis_do_job(job)
         if variaveis:
             logger.info(
@@ -478,13 +731,19 @@ class Agente:
                 if job.get("usa_navegador"):
                     robo.iniciar()
                 with self._ambiente_com_variaveis(variaveis):
-                    sucesso = robo.executar_fluxo(nome, funcao, agente=self, item=item)
+                    sucesso = robo.executar_fluxo(
+                        nome, funcao, agente=self, item=item, entrada=entrada_do_job(job)
+                    )
         except Exception as erro:  # noqa: BLE001
             mensagem = f"Erro no agente: {erro}"
             logger.error(mensagem)
         finally:
+            if robo.print_do_erro:
+                self._print_do_erro = str(robo.print_do_erro)
             robo.finalizar()
             monitor.parar_captura()
+        if not sucesso and self._print_do_erro and job.get("id"):
+            self.enviar_anexo(job["id"], self._print_do_erro)
 
         # Falhou? Pode ter sido cancelamento: encerrado pelo agente (subprocesso)
         # ou o robô parou sozinho ao ver ``agente.cancelado()`` (mesmo processo).

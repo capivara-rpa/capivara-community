@@ -111,7 +111,7 @@ def test_painel_traz_auditoria_e_asset_info():
     servico.criar_asset("portal", "a")
     painel = servico.montar_painel()
     assert "auditoria" in painel
-    assert painel["asset_info"]["tipos"] == ["segredo", "texto"]
+    assert painel["asset_info"]["tipos"] == ["segredo", "texto", "totp", "externo"]
 
 
 # ----------------------------------------------------------------------
