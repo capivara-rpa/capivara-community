@@ -124,3 +124,15 @@ releases estáveis ficam no repositório oficial.
 - **Robô a partir da Capivara Captura**: `tracktab.gerar_robo` e o botão em Automações.
 - Commits oficiais: [`2cb01e8`](https://github.com/capivara-rpa/capivara/commit/2cb01e8) a
   [`75f8f2b`](https://github.com/capivara-rpa/capivara/commit/75f8f2b) (`main`).
+
+## 2026-12-05 — Pacote fiscal na biblioteca
+
+- `consultar_cnpj` (Receita Federal: situação, CNAE, Simples/MEI, endereço e sócios) e
+  `consultar_cep`, com fonte reserva quando a primeira API falha ou está no limite.
+- `ler_nfe`, `ler_nfse` (padrão nacional e ABRASF 1.0/2.x) e `ler_nota`: o XML da nota vira
+  um dicionário em português, com itens, impostos, totais, pagamentos e protocolo.
+- `notas_para_excel("pasta", "notas.xlsx")`: uma pasta de XMLs vira planilha com abas Notas,
+  Itens e Erros.
+- Sem certificado digital nem dependência nova. Commit oficial:
+  [`052de21`](https://github.com/capivara-rpa/capivara/commit/052de21) (`main`) e
+  [`a0a614b`](https://github.com/capivara-rpa/capivara/commit/a0a614b) (`next`).

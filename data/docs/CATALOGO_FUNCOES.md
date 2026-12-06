@@ -694,6 +694,40 @@ validacao.formatar_moeda_br(1234.56)             # 'R$ 1.234,56'
 | `validar_url(url)` / `validar_uuid(valor)` / `tipo_chave_pix(chave)` | URL, UUID e tipo da chave Pix |
 | `uf_por_codigo_ibge(codigo)` | `35` / `3550308` → `'SP'` |
 
+## 🧾 Fiscal — `from core.rpa import fiscal` (`core/rpa/fiscal.py`)
+
+Consultas públicas e leitura de notas, **sem certificado digital**.
+
+| Função | O que faz |
+|---|---|
+| `consultar_cnpj(cnpj, timeout=15)` | Receita Federal: razão social, fantasia, situação, abertura, CNAE principal e secundários, natureza, porte, capital, Simples/MEI, endereço, telefone, e-mail e sócios. BrasilAPI → reserva ReceitaWS |
+| `consultar_cep(cep, timeout=15)` | Logradouro, complemento, bairro, cidade, UF, código IBGE e DDD. ViaCEP → reserva BrasilAPI |
+| `ler_nfe(xml)` | NF-e (55) e NFC-e (65): chave, número, série, emissão, entrada/saída, emitente, destinatário, itens (NCM, CFOP, qtd., valores, ICMS/IPI/PIS/COFINS), totais, pagamentos (pix, cartão…), protocolo e `autorizada` |
+| `ler_nfse(xml)` | NFS-e no **padrão nacional** e no **ABRASF** 1.0/2.x: número, código de verificação, competência, prestador, tomador, serviço e valores (ISS, retido, retenções, líquido) |
+| `ler_nota(xml)` | Qualquer uma das anteriores — descobre o tipo pelo conteúdo |
+| `notas_para_excel(pasta_ou_lista, destino)` | Lê vários XMLs (com subpastas) e gera planilha com abas **Notas**, **Itens** e **Erros**; ignora nota repetida. Requer `capivara-rpa[dados]` |
+
+`xml` pode ser o caminho do arquivo, o texto XML ou bytes. CNPJ/CEP inválido, documento inexistente
+ou XML que não é nota → `ErroRPA`. Se a primeira API estiver fora do ar ou no limite de uso, a
+reserva é tentada sozinha (`empresa["fonte"]` diz qual respondeu). XML com `DOCTYPE`/`ENTITY` é
+recusado (proteção contra arquivo malicioso).
+
+```python
+from core.rpa import consultar_cnpj, consultar_cep, ler_nota, notas_para_excel
+
+empresa = consultar_cnpj("11.222.333/0001-81")
+if empresa["situacao"] != "ATIVA":
+    raise ErroRPA(f"Fornecedor {empresa['razao_social']} está {empresa['situacao']}")
+
+endereco = consultar_cep("01310-100")          # {'logradouro': 'Avenida Paulista', ...}
+
+nota = ler_nota("C:/notas/35261111222333000181550010000012341000012345.xml")
+for item in nota["itens"]:
+    print(item["descricao"], item["ncm"], item["valor_total"])
+
+notas_para_excel("C:/notas/novembro", "C:/relatorios/novembro.xlsx")
+```
+
 ## 🗄️ Banco SQLite — `from core.rpa import banco` (`core/rpa/banco.py`)
 
 | Função | O que faz |
