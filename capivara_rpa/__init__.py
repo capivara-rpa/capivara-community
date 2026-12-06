@@ -17,7 +17,7 @@ from typing import Any
 
 from core.rpa import __all__ as _ALL_RPA
 
-__version__ = "2.2.0"
+__version__ = "2.3.0"
 
 __all__ = [
     *_ALL_RPA,

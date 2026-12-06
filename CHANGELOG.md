@@ -147,3 +147,12 @@ releases estáveis ficam no repositório oficial.
 - Robôs gerados pela Captura já saem com os seletores em lista.
 - Commit oficial: [`54f5875`](https://github.com/capivara-rpa/capivara/commit/54f5875) (`main`) e
   [`7867ca4`](https://github.com/capivara-rpa/capivara/commit/7867ca4) (`next`).
+
+## 2026-12-05 — Release 2.3.0: fiscal e seletores que se corrigem
+
+- **Pacote fiscal**: `consultar_cnpj`, `consultar_cep`, `ler_nfe`, `ler_nfse`, `ler_nota` e
+  `notas_para_excel` (detalhes na entrada "Pacote fiscal na biblioteca").
+- **Seletores alternativos**: lista de seletores ou elemento da Capivara Captura; o robô se corrige
+  quando o principal quebra e avisa no Monitor.
+- `pip install -U capivara-rpa` traz a 2.3.0. Commit oficial:
+  [`6c35169`](https://github.com/capivara-rpa/capivara/commit/6c35169) (`main`).
