@@ -47,8 +47,11 @@ def test_asset_totp_entrega_so_o_codigo():
     servico.criar_asset("banco_2fa", SEGREDO_RFC, tipo="totp")
     listado = next(a for a in servico.listar_assets() if a["nome"] == "banco_2fa")
     assert listado["valor"] == "••••••••" and listado["secreto"]
+    antes = gerar_codigo_totp(SEGREDO_RFC)
     lido = servico.obter_asset("banco_2fa")
-    assert lido["valor"] == gerar_codigo_totp(SEGREDO_RFC) and len(lido["valor"]) == 6
+    depois = gerar_codigo_totp(SEGREDO_RFC)
+    # a janela de 30 s pode virar entre as leituras: vale o código de antes ou de depois
+    assert lido["valor"] in {antes, depois} and len(lido["valor"]) == 6
     assert 1 <= lido["valido_por"] <= 30
     with pytest.raises(ValueError):
         servico.rotacionar_asset("banco_2fa", "inválido")
