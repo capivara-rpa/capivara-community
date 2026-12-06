@@ -17,6 +17,7 @@ Exemplo de uso::
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import time
 from pathlib import Path
 from typing import Any
@@ -153,22 +154,127 @@ class Navegador:
             return (By.ID, seletor[1:])
         return (By.CSS_SELECTOR, seletor)
 
-    def _localizar(self, seletor, tempo_max: int | None = None):
-        """Aguarda e retorna o elemento (ou None se não encontrado)."""
+    # ------------------------------------------------------------------
+    # Seletores alternativos (o robô se corrige quando o principal quebra)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _alternativas(seletor) -> list:
+        """Seletores a tentar, em ordem de preferência.
+
+        Aceita um seletor comum, uma **lista** de seletores (o 1º é o principal) ou um
+        elemento da Capivara Captura (``tracktab.carregar(...)["Nome"]``), que traz três
+        seletores: relativo, custom e completo.
+        """
+        if all(hasattr(seletor, campo) for campo in ("relativo", "custom", "completo")):
+            candidatos = [seletor.relativo, seletor.custom, seletor.completo]
+        elif isinstance(seletor, list):
+            candidatos = list(seletor)
+        else:
+            return [seletor]
+        unicos: list = []
+        for candidato in candidatos:
+            if candidato and candidato not in unicos:
+                unicos.append(candidato)
+        if not unicos:
+            raise ErroRPA("Lista de seletores vazia.")
+        return unicos
+
+    @property
+    def seletores_corrigidos(self) -> list[dict[str, Any]]:
+        """Seletores principais que quebraram nesta sessão e o alternativo que funcionou."""
+        return list(getattr(self, "_corrigidos", {}).values())
+
+    def _registrar_correcao(self, alternativas: list, indice: int) -> None:
+        corrigidos = self.__dict__.setdefault("_corrigidos", {})
+        chave = tuple(str(a) for a in alternativas)
+        if chave in corrigidos:
+            return
+        principal, usado = alternativas[0], alternativas[indice]
+        corrigidos[chave] = {"principal": str(principal), "usado": str(usado), "posicao": indice + 1}
+        logger.warning(
+            f"Seletor principal não encontrou o elemento: {principal} — funcionou o alternativo "
+            f"nº {indice + 1}: {usado}. Atualize o seletor do robô (ou refaça a captura)."
+        )
+
+    @contextmanager
+    def _sem_espera_implicita(self, ativo: bool = True):
+        """Zera a espera implícita do Selenium enquanto testa alternativas.
+
+        Sem isso, cada seletor ausente travaria ``tempo_espera`` segundos antes de passar
+        para o próximo.
+        """
+        definir = getattr(self.driver, "implicitly_wait", None) if ativo else None
+        if definir:
+            definir(0)
+        try:
+            yield
+        finally:
+            if definir:
+                definir(self.tempo_espera)
+
+    def _localizador(self, seletor, tempo_max: int | None = None) -> tuple[str, str] | None:
+        """Espera algum dos seletores aparecer e devolve o (By, valor) que funcionou.
+
+        Com várias alternativas, todas são tentadas a cada volta da espera, na ordem —
+        o principal ganha sempre que estiver presente.
+        """
         self._checar_iniciado()
         tempo = tempo_max if tempo_max is not None else self.tempo_timeout
-        by, valor = self._converter_seletor(seletor)
+        alternativas = self._alternativas(seletor)
+        localizadores = [self._converter_seletor(a) for a in alternativas]
+
+        def algum_presente(driver):
+            for indice, localizador in enumerate(localizadores):
+                try:
+                    if driver.find_elements(*localizador):
+                        return indice + 1  # o WebDriverWait trata 0 como "ainda não"
+                except Exception:  # noqa: BLE001 - seletor inválido nesta página: tenta o próximo
+                    continue
+            return False
+
         try:
-            return WebDriverWait(self.driver, tempo).until(
-                EC.presence_of_element_located((by, valor))
-            )
+            with self._sem_espera_implicita(len(localizadores) > 1):
+                indice = WebDriverWait(self.driver, tempo).until(algum_presente) - 1
+        except Exception:  # noqa: BLE001
+            return None
+        if indice:
+            self._registrar_correcao(alternativas, indice)
+        return localizadores[indice]
+
+    def _resolver(self, seletor) -> tuple[str, str]:
+        """(By, valor) sem esperar: a 1ª alternativa presente agora, ou a principal."""
+        alternativas = self._alternativas(seletor)
+        if len(alternativas) == 1:
+            return self._converter_seletor(alternativas[0])
+        with self._sem_espera_implicita():
+            for indice, alternativa in enumerate(alternativas):
+                localizador = self._converter_seletor(alternativa)
+                try:
+                    if self.driver.find_elements(*localizador):
+                        if indice:
+                            self._registrar_correcao(alternativas, indice)
+                        return localizador
+                except Exception:  # noqa: BLE001
+                    continue
+        return self._converter_seletor(alternativas[0])
+
+    def _localizar(self, seletor, tempo_max: int | None = None):
+        """Aguarda e retorna o elemento (ou None se não encontrado)."""
+        localizador = self._localizador(seletor, tempo_max)
+        if localizador is None:
+            return None
+        try:
+            return self.driver.find_element(*localizador)
         except Exception:  # noqa: BLE001
             return None
 
     def _localizar_ou_erro(self, seletor, acao: str):
         elemento = self._localizar(seletor)
         if elemento is None:
-            raise ErroRPA(f"Elemento não encontrado para '{acao}': {seletor}")
+            alternativas = self._alternativas(seletor)
+            tentados = " | ".join(str(a) for a in alternativas)
+            extra = f" (tentei {len(alternativas)} seletores: {tentados})" if len(alternativas) > 1 else ""
+            raise ErroRPA(f"Elemento não encontrado para '{acao}': {alternativas[0]}{extra}")
         return elemento
 
     def _esperar_carregamento(self) -> None:
@@ -259,7 +365,8 @@ class Navegador:
 
     def elemento_visivel(self, seletor) -> bool:
         """Verifica se o elemento existe e está visível."""
-        by, valor = self._converter_seletor(seletor)
+        self._checar_iniciado()
+        by, valor = self._resolver(seletor)
         try:
             visivel = EC.visibility_of_element_located((by, valor))(self.driver)
         except Exception:  # noqa: BLE001
@@ -503,7 +610,8 @@ class Navegador:
 
     def contar_elementos(self, seletor) -> int:
         """Conta quantos elementos casam com o seletor."""
-        by, valor = self._converter_seletor(seletor)
+        self._checar_iniciado()
+        by, valor = self._resolver(seletor)
         total = len(self.driver.find_elements(by, valor))
         logger.info(f"{total} elemento(s) encontrados para {seletor}")
         return total
@@ -529,7 +637,8 @@ class Navegador:
     def aguardar_elemento_sumir(self, seletor, tempo_max: int | None = None) -> bool:
         """Aguarda um elemento desaparecer da página."""
         tempo = tempo_max if tempo_max is not None else self.tempo_timeout
-        by, valor = self._converter_seletor(seletor)
+        self._checar_iniciado()
+        by, valor = self._resolver(seletor)
         try:
             WebDriverWait(self.driver, tempo).until(
                 EC.invisibility_of_element_located((by, valor))
@@ -905,8 +1014,9 @@ class Navegador:
         """Aguarda o elemento ficar visível e habilitado. Devolve o elemento ou None."""
         tempo = tempo_max if tempo_max is not None else self.tempo_timeout
         try:
+            localizador = self._localizador(seletor, tempo) or self._resolver(seletor)
             elemento = WebDriverWait(self.driver, tempo).until(
-                EC.element_to_be_clickable(self._converter_seletor(seletor))
+                EC.element_to_be_clickable(localizador)
             )
             logger.success(f"Elemento clicável: {seletor}")
             return elemento
@@ -931,7 +1041,7 @@ class Navegador:
     def clicar_em_todos(self, seletor, pausa: float = 0.2) -> int:
         """Clica em todos os elementos que batem com o seletor. Devolve quantos."""
         self._checar_iniciado()
-        elementos = self.driver.find_elements(*self._converter_seletor(seletor))
+        elementos = self.driver.find_elements(*self._resolver(seletor))
         for elemento in elementos:
             self.driver.execute_script("arguments[0].scrollIntoView({block:'center'})", elemento)
             elemento.click()
@@ -1001,7 +1111,7 @@ class Navegador:
     def obter_textos(self, seletor, ignorar_vazios: bool = True) -> list[str]:
         """Texto de todos os elementos do seletor (ex.: itens de uma lista)."""
         self._checar_iniciado()
-        textos = [e.text.strip() for e in self.driver.find_elements(*self._converter_seletor(seletor))]
+        textos = [e.text.strip() for e in self.driver.find_elements(*self._resolver(seletor))]
         textos = [t for t in textos if t] if ignorar_vazios else textos
         logger.info(f"{len(textos)} texto(s) lido(s) de: {seletor}")
         return textos
@@ -1009,14 +1119,14 @@ class Navegador:
     def obter_atributos(self, seletor, atributo: str) -> list[str]:
         """Um atributo de todos os elementos (ex.: todos os ``href`` de uma lista)."""
         self._checar_iniciado()
-        valores = [e.get_attribute(atributo) for e in self.driver.find_elements(*self._converter_seletor(seletor))]
+        valores = [e.get_attribute(atributo) for e in self.driver.find_elements(*self._resolver(seletor))]
         return [v for v in valores if v is not None]
 
     def obter_links(self, seletor: str = "a") -> list[dict[str, str]]:
         """Links da página (ou dentro do seletor): ``[{'texto', 'url'}]``."""
         self._checar_iniciado()
         links = []
-        for elemento in self.driver.find_elements(*self._converter_seletor(seletor)):
+        for elemento in self.driver.find_elements(*self._resolver(seletor)):
             url = elemento.get_attribute("href")
             if url:
                 links.append({"texto": (elemento.text or "").strip(), "url": url})

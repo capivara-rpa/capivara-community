@@ -136,3 +136,14 @@ releases estáveis ficam no repositório oficial.
 - Sem certificado digital nem dependência nova. Commit oficial:
   [`052de21`](https://github.com/capivara-rpa/capivara/commit/052de21) (`main`) e
   [`a0a614b`](https://github.com/capivara-rpa/capivara/commit/a0a614b) (`next`).
+
+## 2026-12-05 — Seletores alternativos: o robô se corrige sozinho
+
+- Todo comando do `Navegador` aceita uma **lista de seletores** (o 1º é o principal) ou o
+  **elemento da Capivara Captura**, que traz três seletores (relativo, custom e completo).
+- Se o principal quebrar, o robô usa o próximo que funcionar, segue o trabalho e avisa no log,
+  no Monitor e no job da Lagoa qual seletor quebrou e qual funcionou
+  (`navegador.seletores_corrigidos`).
+- Robôs gerados pela Captura já saem com os seletores em lista.
+- Commit oficial: [`54f5875`](https://github.com/capivara-rpa/capivara/commit/54f5875) (`main`) e
+  [`7867ca4`](https://github.com/capivara-rpa/capivara/commit/7867ca4) (`next`).

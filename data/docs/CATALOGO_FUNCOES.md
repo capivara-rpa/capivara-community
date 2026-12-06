@@ -18,6 +18,26 @@ navegador.capturar_tela("prova")
 navegador.finalizar()
 ```
 
+### Seletores alternativos (o robô se corrige sozinho)
+
+Todo comando que recebe `seletor` aceita também **uma lista** (o 1º é o principal) ou um
+**elemento da Capivara Captura**, que traz três seletores (relativo, custom e completo). Se o
+principal não achar o elemento, o navegador usa o próximo que funcionar, segue o robô e registra
+um aviso (WARNING) no log, no Monitor e no job da Lagoa dizendo qual seletor quebrou e qual
+funcionou — uma vez por sessão.
+
+```python
+ENTRAR = ["#btn-entrar", "//button[text()='Entrar']"]      # principal + reserva
+navegador.clicar_elemento(ENTRAR)
+
+elementos = tracktab.carregar("captura.json")
+navegador.escrever_texto(elementos["Campo e-mail"], "ana@exemplo.com")   # 3 seletores
+
+navegador.seletores_corrigidos   # [{'principal': '#btn-entrar', 'usado': "//button[...]", 'posicao': 2}]
+```
+
+Nenhuma alternativa encontrada → `ErroRPA` listando todos os seletores tentados.
+
 ### Navegação
 
 | Função | O que faz | Exemplo |
@@ -906,12 +926,13 @@ for lote in variaveis.dividir_em_lotes(registros, 100):
 | `dados` (`core/rpa/dados.py`) | `renomear_colunas`, `remover_duplicados`, `preencher_vazios`, `substituir_valores`, `ordenar_df`, `selecionar_colunas`, `dividir_df`, `amostrar_df`, `resumo_estatistico`, `dataframe_para_markdown`, `tratar_datas`, `calcular_percentual`, `pivotar`, `derreter` |
 | `api` (`core/rpa/api.py`) | `ClienteAPI.api_patch/api_head/api_upload/api_download` + `api_put`, `api_delete`, `api_patch`, `api_upload`, `api_download` |
 | `email` (`core/rpa/email.py`) | `enviar_email(..., html=True, cc=, bcc=, responder_para=)`, `enviar_email_html`, `testar_smtp` |
-| `tracktab` (`core/rpa/tracktab.py`) | `obter`, `buscar`, `listar_nomes`, `para_lista`, `exportar_csv`, `resumo`, `combinar`, `montar_robo`, `zip_do_robo`, `gerar_robo` |
+| `tracktab` (`core/rpa/tracktab.py`) | `Elemento.alternativas`, `obter`, `buscar`, `listar_nomes`, `para_lista`, `exportar_csv`, `resumo`, `combinar`, `montar_robo`, `zip_do_robo`, `gerar_robo` |
 
 ### Robô a partir da Capivara Captura
 
 `tracktab.gerar_robo("capivara-captura.json", "robos/", nome="emitir-nota")` cria a pasta
-de um robô (`rpa.json`, `main.py`, `README.md`) com os seletores como constantes e um passo
+de um robô (`rpa.json`, `main.py`, `README.md`) com os seletores como constantes (lista com os
+seletores capturados quando há mais de um, para o robô se corrigir sozinho) e um passo
 por elemento, na ordem da captura: `input`/`textarea` → `escrever_texto` com o valor de
 `entrada` (ou do item da fila); `select` → `selecionar_opcao`; o resto → `clicar_elemento`.
 Campos de senha leem do cofre (`agente.asset("<robo>_senha")`). Na Lagoa: aba
