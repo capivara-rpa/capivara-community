@@ -55,6 +55,22 @@ class Elemento:
         """Melhor seletor disponível (relativo → custom → completo)."""
         return self.relativo or self.custom or self.completo
 
+    @property
+    def alternativas(self) -> list[str]:
+        """Os seletores capturados, sem repetição (relativo → custom → completo).
+
+        Passe o próprio elemento (ou esta lista) ao navegador: se o primeiro quebrar,
+        ele tenta os outros e avisa no log/Monitor qual funcionou.
+        """
+        unicos: list[str] = []
+        for seletor in (self.relativo, self.custom, self.completo):
+            if seletor and seletor not in unicos:
+                unicos.append(seletor)
+        return unicos
+
+    def __str__(self) -> str:
+        return f"{self.nome} ({self.seletor})"
+
 
 def _ler_export(caminho: str | Path) -> dict:
     arquivo = Path(caminho)
@@ -251,7 +267,13 @@ def montar_robo(dados: dict[str, Any], nome: str | None = None) -> dict[str, str
         usados[base] += 1
         chave = base if usados[base] == 1 else f"{base}_{usados[base]}"
         constante = f"SEL_{chave.lstrip('_').upper()}"
-        seletor = item.get("relativeXpath") or item.get("customPath") or item.get("fullXpath")
+        alternativas = list(
+            dict.fromkeys(
+                s for s in (item.get("relativeXpath"), item.get("customPath"), item.get("fullXpath")) if s
+            )
+        )
+        # Com mais de um seletor, vira lista: se o 1º quebrar, o navegador tenta os outros.
+        seletor = alternativas if len(alternativas) > 1 else alternativas[0]
         constantes.append(f"{constante} = {seletor!r}  # {item.get('tag') or '?'} · {rotulo}")
         tag = str(item.get("tag") or "").lower()
         if tag in _CAMPOS_DE_TEXTO and any(p in chave for p in _PALAVRAS_SENHA):
@@ -288,7 +310,8 @@ from loguru import logger
 
 URL = {pagina!r}
 
-# Seletores capturados (relativo → custom → completo)
+# Seletores capturados (relativo → custom → completo). Listas = alternativas: se o 1º
+# quebrar, o navegador tenta os outros e avisa no Monitor qual funcionou.
 {chr(10).join(constantes)}
 
 
