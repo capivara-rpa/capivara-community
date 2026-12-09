@@ -94,6 +94,9 @@ def entrada_do_job(job: dict | None) -> dict:
     return dados if isinstance(dados, dict) else {}
 
 
+# Com o token recusado não adianta insistir a cada poucos segundos (o log enchia).
+ESPERA_TOKEN_RECUSADO = 30
+
 class Agente:
     """Agente que executa jobs de uma máquina."""
 
@@ -767,9 +770,25 @@ class Agente:
         """Loop principal do agente."""
         self._registrar_com_retry()
         logger.info(f"Aguardando jobs para '{self.maquina}'... (Ctrl+C para sair)")
+        token_recusado = False
         while True:
             try:
                 executou = self.ciclo()
+                token_recusado = False
+            except requests.HTTPError as erro:
+                executou = False
+                if erro.response is not None and erro.response.status_code == 401:
+                    if not token_recusado:
+                        logger.error(
+                            f"A Lagoa recusou o token da máquina '{self.maquina}' (401): ele foi "
+                            "revogado ou trocado (baixar o instalador de novo gera um token novo). "
+                            "Atualize LAGOA_TOKEN nesta máquina e reinicie o agente."
+                        )
+                    token_recusado = True
+                    if not uma_vez:
+                        time.sleep(ESPERA_TOKEN_RECUSADO)
+                else:
+                    logger.warning(f"Lagoa indisponível ({erro}). Tentando de novo...")
             except requests.RequestException as erro:
                 logger.warning(f"Lagoa indisponível ({erro}). Tentando de novo...")
                 executou = False

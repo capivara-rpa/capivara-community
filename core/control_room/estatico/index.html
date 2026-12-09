@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=19">
+    <link rel="stylesheet" href="estilo.css?v=21">
 </head>
 <body>
     <div class="layout">
@@ -23,18 +23,12 @@
                 </a>
             </div>
             <nav class="sidebar-nav">
-                <p class="nav-titulo">Menu</p>
+                <p class="nav-titulo">Operação</p>
                 <ul class="nav-lista">
                     <li class="nav-item ativo" data-secao="jobs">
                         <button type="button" class="nav-link" data-secao="jobs">
                             <span class="nav-icon">▤</span>
                             <span class="nav-texto">Lagoa</span>
-                        </button>
-                    </li>
-                    <li class="nav-item" data-secao="resultados">
-                        <button type="button" class="nav-link" data-secao="resultados">
-                            <span class="nav-icon">📈</span>
-                            <span class="nav-texto">Resultados</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="dispositivos">
@@ -49,6 +43,22 @@
                             <span class="nav-texto">Agendamentos</span>
                         </button>
                     </li>
+                    <li class="nav-item" data-secao="filas">
+                        <button type="button" class="nav-link" data-secao="filas">
+                            <span class="nav-icon">☰</span>
+                            <span class="nav-texto">Filas</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="aprovacoes">
+                        <button type="button" class="nav-link" data-secao="aprovacoes">
+                            <span class="nav-icon">✋</span>
+                            <span class="nav-texto">Aprovações</span>
+                            <span class="nav-contador oculto" id="contador-aprovacoes">0</span>
+                        </button>
+                    </li>
+                </ul>
+                <p class="nav-titulo">Automação</p>
+                <ul class="nav-lista">
                     <li class="nav-item" data-secao="automacoes">
                         <button type="button" class="nav-link" data-secao="automacoes">
                             <span class="nav-icon">⚙</span>
@@ -61,16 +71,25 @@
                             <span class="nav-texto">Documentos</span>
                         </button>
                     </li>
-                    <li class="nav-item" data-secao="filas">
-                        <button type="button" class="nav-link" data-secao="filas">
-                            <span class="nav-icon">☰</span>
-                            <span class="nav-texto">Filas</span>
-                        </button>
-                    </li>
                     <li class="nav-item" data-secao="assets">
                         <button type="button" class="nav-link" data-secao="assets">
                             <span class="nav-icon">🔑</span>
                             <span class="nav-texto">Credenciais</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="integracoes">
+                        <button type="button" class="nav-link" data-secao="integracoes">
+                            <span class="nav-icon">🔗</span>
+                            <span class="nav-texto">Integrações</span>
+                        </button>
+                    </li>
+                </ul>
+                <p class="nav-titulo">Gestão</p>
+                <ul class="nav-lista">
+                    <li class="nav-item" data-secao="resultados">
+                        <button type="button" class="nav-link" data-secao="resultados">
+                            <span class="nav-icon">📈</span>
+                            <span class="nav-texto">Resultados</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="auditoria">
@@ -83,19 +102,6 @@
                         <button type="button" class="nav-link" data-secao="usuarios">
                             <span class="nav-icon">👤</span>
                             <span class="nav-texto">Usuários</span>
-                        </button>
-                    </li>
-                    <li class="nav-item" data-secao="aprovacoes">
-                        <button type="button" class="nav-link" data-secao="aprovacoes">
-                            <span class="nav-icon">✋</span>
-                            <span class="nav-texto">Aprovações</span>
-                            <span class="nav-contador oculto" id="contador-aprovacoes">0</span>
-                        </button>
-                    </li>
-                    <li class="nav-item" data-secao="integracoes">
-                        <button type="button" class="nav-link" data-secao="integracoes">
-                            <span class="nav-icon">🔗</span>
-                            <span class="nav-texto">Integrações</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="licenca">
@@ -565,10 +571,19 @@
                     </div>
                     <a class="botao-secundario" id="link-csv" href="/api/orq/auditoria/exportar" download>Exportar CSV</a>
                 </div>
+                <div class="barra-acoes audit-filtros" role="search" aria-label="Filtrar auditoria">
+                    <label class="rotulo-inline">Usuário
+                        <select id="audit-filtro-ator"><option value="">Todos</option></select>
+                    </label>
+                    <label class="rotulo-inline">Ação
+                        <select id="audit-filtro-acao"><option value="">Todas</option></select>
+                    </label>
+                    <button type="button" class="botao-secundario oculto" id="audit-limpar">Limpar filtros</button>
+                </div>
                 <div class="tabela-envolucro">
                     <table class="tabela">
                         <thead>
-                            <tr><th>Hora</th><th>Ator</th><th>Ação</th><th>Recurso</th><th>Resultado</th></tr>
+                            <tr><th>Data</th><th>Hora</th><th>Ator</th><th>Ação</th><th>Recurso</th><th>Resultado</th></tr>
                         </thead>
                         <tbody id="corpo-auditoria"></tbody>
                     </table>
@@ -588,6 +603,7 @@
                                         <input type="text" inputmode="decimal" id="roi-custo-hora" placeholder="ex.: 45,00" style="width:110px">
                                         <button type="submit" class="botao-secundario">Salvar</button>
                                     </form>
+                                    <button type="button" class="botao-primario" id="roi-exportar-pdf" title="Relatório com as economias do período (escolha &quot;Salvar como PDF&quot; na impressão)">Exportar PDF</button>
                                 </div>
                                 <div class="roi-cartoes" id="roi-cartoes"></div>
                                 <p class="dica oculto" id="roi-sem-minutos"></p>
@@ -951,6 +967,7 @@
                 <button type="button" class="acao" data-fechar="dialog-maquina">Fechar</button>
             </div>
             <p class="dica" id="maquina-versao"></p>
+            <p class="maquina-aviso oculto" id="maquina-aviso" role="status"></p>
             <div class="modal-acoes" style="justify-content:flex-start">
                 <button type="button" class="botao-primario" data-comando="print_tela">Ver a tela agora</button>
                 <button type="button" class="botao-secundario" data-comando="reiniciar_agente">Reiniciar o agente</button>
@@ -1036,6 +1053,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=19"></script>
+    <script src="painel.js?v=21"></script>
 </body>
 </html>

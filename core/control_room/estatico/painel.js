@@ -33,6 +33,9 @@ const estado = {
     filtroItem: "todos",
     auditoriaPagina: 1,
     auditoriaLimite: 30,
+    auditoriaAtor: "",
+    auditoriaAcao: "",
+    auditoriaCarregada: false,
     jobAberto: null,
     visaoAgenda: "lista",
     calendario: { ano: new Date().getFullYear(), mes: new Date().getMonth() + 1, eventos: [] },
@@ -141,6 +144,9 @@ const el = {
     auditAnterior: document.getElementById("audit-anterior"),
     auditProximo: document.getElementById("audit-proximo"),
     auditInfo: document.getElementById("audit-info"),
+    auditFiltroAtor: document.getElementById("audit-filtro-ator"),
+    auditFiltroAcao: document.getElementById("audit-filtro-acao"),
+    auditLimpar: document.getElementById("audit-limpar"),
     formFila: document.getElementById("form-fila"),
     fiNome: document.getElementById("fi-nome"),
     fiProcesso: document.getElementById("fi-processo"),
@@ -311,7 +317,8 @@ async function carregar() {
             filas: dados.filas || [],
             itensPorFila: dados.itens_por_fila || {},
             assets: dados.assets || [],
-            auditoria: dados.auditoria || [],
+            // depois que a aba Auditoria busca a própria lista (com filtros), o painel não a troca
+            auditoria: estado.auditoriaCarregada ? estado.auditoria : (dados.auditoria || []),
             usuarios: dados.usuarios || [],
             papeis: dados.papeis || [],
             permissoes: dados.permissoes || [],
@@ -338,6 +345,11 @@ async function carregar() {
         renderItens();
         renderAssets();
         renderAuditoria();
+        if (estado.auditoriaCarregada
+            && Date.now() - (estado.auditoriaCarregadaEm || 0) > 10000
+            && !document.getElementById("aba-auditoria")?.classList.contains("oculto")) {
+            carregarAuditoria();
+        }
         renderUsuarios();
         renderPapeis();
         renderSeletorPermissoes();
@@ -554,7 +566,11 @@ async function criarMaquina(evento) {
     }
 }
 
-async function baixarInstalador(nome, tags) {
+async function baixarInstalador(nome, tags, confirmar = false) {
+    const maquina = estado.maquinas.find((m) => m.nome === nome);
+    if (confirmar && maquina?.tem_token && !confirm(
+        `O instalador leva um token novo para "${nome}". O agente que já roda nessa máquina `
+        + "desconecta até ser reinstalado com este pacote (ou receber o token novo). Continuar?")) return;
     try {
         const resposta = await fetch(`/api/orq/maquinas/${encodeURIComponent(nome)}/instalador`, {
             method: "POST",
@@ -1183,6 +1199,114 @@ function renderSerieRoi(serie) {
         ${grades.join("")}${colunas.join("")}${rotulos.join("")}</svg>`;
 }
 
+// ---------- relatório de resultados (PDF pela impressão do navegador, sem dependência nova) ----------
+const ROTULO_PERIODO = { 7: "últimos 7 dias", 30: "últimos 30 dias", 90: "últimos 90 dias", 365: "últimos 12 meses" };
+
+function htmlRelatorioRoi(dados) {
+    const t = dados.totais;
+    const dataBr = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+    const comCusto = Boolean(dados.custo_hora);
+    const linhas = [...dados.processos].sort((a, b) => b.horas_economizadas - a.horas_economizadas || a.nome.localeCompare(b.nome));
+    const maximo = Math.max(1, ...linhas.map((p) => p.horas_economizadas));
+    const grafico = document.querySelector("#roi-serie svg")?.outerHTML || "<p class=\"vazio\">Sem horas economizadas no período.</p>";
+    const destaques = linhas.filter((p) => p.horas_economizadas > 0).slice(0, 3)
+        .map((p) => `<li><strong>${escapar(p.nome)}</strong>: ${fmtHoras(p.horas_economizadas)}${comCusto ? ` · ${fmtReais(p.valor_economizado)}` : ""}</li>`).join("");
+    const gerado = new Date().toLocaleString("pt-BR", { dateStyle: "long", timeStyle: "short" });
+    return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+<title>Relatório de resultados · Capivara · ${dataBr(dados.fim)}</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: 12px/1.5 Inter, "Segoe UI", Arial, sans-serif; color: #1D2B24; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+h1, h2, strong.v { font-family: "Plus Jakarta Sans", Inter, Arial, sans-serif; }
+.topo { display: flex; justify-content: space-between; align-items: center; padding-bottom: 14px; border-bottom: 3px solid #1FA463; }
+.marca { display: flex; align-items: center; gap: 10px; }
+.marca img { width: 40px; height: 40px; }
+.marca b { display: block; font: 800 18px/1.1 "Plus Jakarta Sans", Arial, sans-serif; }
+.marca span, .meta { color: #61736A; font-size: 11px; }
+.meta { text-align: right; }
+h1 { font-size: 22px; margin: 20px 0 2px; }
+.sub { color: #61736A; margin-bottom: 18px; }
+.cartoes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+.cartao { border: 1px solid #DCE6E0; border-radius: 10px; padding: 12px; }
+.cartao.destaque { background: #1FA463; border-color: #1FA463; color: #fff; }
+.cartao span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; opacity: .8; }
+.cartao strong.v { display: block; font-size: 22px; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.cartao em { font-style: normal; font-size: 10.5px; opacity: .85; }
+h2 { font-size: 14px; margin: 18px 0 8px; }
+.grafico svg { width: 100%; height: auto; }
+.grafico .grade { stroke: #E5ECE8; stroke-width: 1; }
+.grafico .eixo { fill: #61736A; font-size: 11px; }
+.grafico .coluna { fill: #1FA463; }
+ul.destaques { margin: 0 0 6px 18px; }
+table { width: 100%; border-collapse: collapse; font-size: 11px; }
+th { text-align: left; background: #F0F5F2; color: #3C4C44; font-weight: 600; padding: 7px 8px; border-bottom: 1px solid #DCE6E0; }
+td { padding: 7px 8px; border-bottom: 1px solid #EEF2EF; vertical-align: middle; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr { page-break-inside: avoid; }
+.barra { height: 6px; border-radius: 3px; background: #E5ECE8; min-width: 70px; }
+.barra i { display: block; height: 100%; border-radius: 3px; background: #1FA463; }
+tfoot td { font-weight: 700; border-top: 2px solid #1D2B24; border-bottom: 0; }
+.nota { margin-top: 18px; padding: 10px 12px; background: #F6F8F7; border-radius: 8px; color: #3C4C44; font-size: 10.5px; }
+.rodape { margin-top: 16px; color: #8A9A91; font-size: 10px; text-align: center; }
+.vazio { color: #8A9A91; }
+</style></head><body>
+<header class="topo">
+    <div class="marca"><img src="${location.origin}/img/logo-capivara.svg" alt=""><div><b>Capivara</b><span>Lagoa · relatório de resultados</span></div></div>
+    <div class="meta">Período: ${dataBr(dados.inicio)} a ${dataBr(dados.fim)}<br>Gerado em ${escapar(gerado)}</div>
+</header>
+<h1>Quanto a automação economizou</h1>
+<p class="sub">${escapar(ROTULO_PERIODO[dados.dias] || `últimos ${dados.dias} dias`)} · ${fmtNumero(linhas.length)} automações acompanhadas${comCusto ? ` · custo da hora de uma pessoa: ${fmtReais(dados.custo_hora)}` : ""}</p>
+<section class="cartoes">
+    <div class="cartao destaque"><span>Horas economizadas</span><strong class="v">${fmtHoras(t.horas_economizadas)}</strong><em>≈ ${fmtNumero(t.horas_economizadas / 8, 1)} dias de trabalho de uma pessoa</em></div>
+    <div class="cartao"><span>Valor economizado</span><strong class="v">${comCusto ? fmtReais(t.valor_economizado) : "—"}</strong><em>${comCusto ? "savings no período" : "custo da hora não informado"}</em></div>
+    <div class="cartao"><span>Execuções</span><strong class="v">${fmtNumero(t.execucoes)}</strong><em>${t.taxa_sucesso == null ? "sem execuções finalizadas" : `${fmtNumero(t.taxa_sucesso, 1)}% com sucesso`}</em></div>
+    <div class="cartao"><span>Trabalho feito</span><strong class="v">${fmtNumero(t.unidades)}</strong><em>unidades em ${fmtHoras(t.horas_robo)} de robô</em></div>
+</section>
+${destaques ? `<h2>Destaques</h2><ul class="destaques">${destaques}</ul>` : ""}
+<h2>Horas economizadas por dia</h2>
+<div class="grafico">${grafico}</div>
+<h2>Por automação</h2>
+<table>
+    <thead><tr><th>Automação</th><th class="n">Min. por unidade</th><th class="n">Execuções</th><th class="n">Sucesso</th><th class="n">Unidades</th><th class="n">Horas economizadas</th><th></th><th class="n">Valor</th></tr></thead>
+    <tbody>${linhas.length ? linhas.map((p) => `<tr>
+        <td><strong>${escapar(p.nome)}</strong></td>
+        <td class="n">${p.minutos_manual ? fmtNumero(p.minutos_manual, p.minutos_manual % 1 ? 1 : 0) : "—"}</td>
+        <td class="n">${fmtNumero(p.execucoes)}</td>
+        <td class="n">${p.taxa_sucesso == null ? "—" : `${fmtNumero(p.taxa_sucesso, 0)}%`}</td>
+        <td class="n">${fmtNumero(p.unidades)}</td>
+        <td class="n">${fmtHoras(p.horas_economizadas)}</td>
+        <td><div class="barra"><i style="width:${(100 * p.horas_economizadas / maximo).toFixed(1)}%"></i></div></td>
+        <td class="n">${comCusto ? fmtReais(p.valor_economizado) : "—"}</td></tr>`).join("")
+        : `<tr><td colspan="8" class="vazio">Nenhuma automação no período.</td></tr>`}</tbody>
+    <tfoot><tr><td>Total</td><td></td><td class="n">${fmtNumero(t.execucoes)}</td><td class="n">${t.taxa_sucesso == null ? "—" : `${fmtNumero(t.taxa_sucesso, 0)}%`}</td><td class="n">${fmtNumero(t.unidades)}</td><td class="n">${fmtHoras(t.horas_economizadas)}</td><td></td><td class="n">${comCusto ? fmtReais(t.valor_economizado) : "—"}</td></tr></tfoot>
+</table>
+<p class="nota"><strong>Como calculamos:</strong> horas economizadas = unidades concluídas com sucesso (itens de fila ou execuções) × minutos que uma pessoa leva para fazer uma unidade. Valor = horas economizadas × custo da hora informado.${dados.sem_minutos.length ? ` Sem minutos por unidade (fora da conta): ${escapar(dados.sem_minutos.join(", "))}.` : ""}</p>
+<p class="rodape">Capivara · RPA em Python, em português</p>
+</body></html>`;
+}
+
+function exportarRelatorioRoi() {
+    if (!estado.roi) { avisar("Os resultados ainda estão carregando. Tente de novo em instantes."); return; }
+    document.getElementById("roi-impressao")?.remove();
+    const quadro = document.createElement("iframe");
+    quadro.id = "roi-impressao";
+    quadro.setAttribute("aria-hidden", "true");
+    quadro.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    quadro.addEventListener("load", () => {
+        const janela = quadro.contentWindow;
+        const imprimir = () => { janela.focus(); janela.print(); };
+        const logo = janela.document.querySelector("img");
+        if (logo && !logo.complete) { logo.addEventListener("load", imprimir); logo.addEventListener("error", imprimir); }
+        else imprimir();
+    }, { once: true });
+    quadro.srcdoc = htmlRelatorioRoi(estado.roi);
+    document.body.appendChild(quadro);
+    avisar("Na janela de impressão, escolha \"Salvar como PDF\".", "ok");
+}
+
+document.getElementById("roi-exportar-pdf")?.addEventListener("click", exportarRelatorioRoi);
+
 document.getElementById("roi-periodo")?.addEventListener("click", (evento) => {
     const botao = evento.target.closest("[data-dias]");
     if (!botao) return;
@@ -1340,6 +1464,15 @@ async function carregarComandos() {
     document.getElementById("maquina-versao").textContent = maquina.versao_agente
         ? `Agente ${maquina.versao_agente} · Lagoa ${dados.versao_lagoa}`
         : `Lagoa ${dados.versao_lagoa} · o agente informa a versão ao reconectar.`;
+    const aviso = document.getElementById("maquina-aviso");
+    const desconectada = maquina.estado === "offline";
+    aviso.classList.toggle("oculto", !desconectada);
+    if (desconectada) {
+        aviso.innerHTML = `<strong>O agente desta máquina está desconectado</strong> (último contato: `
+            + `${maquina.ultima_atividade ? escapar(haQuanto(maquina.ultima_atividade)) : "nunca"}). `
+            + "Os comandos ficam aguardando até ele voltar. Se o token foi revogado ou o instalador "
+            + "baixado de novo, atualize o <code>LAGOA_TOKEN</code> na máquina e reinicie o agente.";
+    }
     const ultimoPrint = dados.comandos.find((c) => c.tipo === "print_tela" && c.tem_imagem);
     const tela = document.getElementById("maquina-tela");
     const fonte = ultimoPrint ? `/api/orq/comandos/${ultimoPrint.id}/imagem` : "";
@@ -1528,6 +1661,7 @@ function trocarAba(aba) {
     if (aba === "integracoes") carregarIntegracoes();
     if (aba === "aprovacoes") carregarAprovacoes();
     if (aba === "resultados") carregarRoi();
+    if (aba === "auditoria") carregarAuditoria();
     document.querySelectorAll(".sidebar-nav .nav-item[data-secao]").forEach((i) =>
         i.classList.toggle("ativo", i.dataset.secao === aba));
     const titulo = TITULOS[aba];
@@ -2073,6 +2207,58 @@ function renderAssets() {
         </tr>`).join("");
 }
 
+function filtrosAuditoria() {
+    const params = new URLSearchParams();
+    if (estado.auditoriaAtor) params.set("ator", estado.auditoriaAtor);
+    if (estado.auditoriaAcao) params.set("acao", estado.auditoriaAcao);
+    return params;
+}
+
+function preencherFiltroAuditoria(select, valores, atual, rotuloTodos) {
+    if (!select) return;
+    const lista = [...new Set([...(valores || []), ...(atual ? [atual] : [])])];
+    const assinatura = lista.join("\u001f");
+    // a Lagoa recarrega a cada poucos segundos: refazer as opções fecharia o menu aberto
+    if (select.dataset.opcoes === assinatura) return;
+    select.dataset.opcoes = assinatura;
+    select.innerHTML = `<option value="">${rotuloTodos}</option>` + lista
+        .map((v) => `<option value="${escapar(v)}">${escapar(v)}</option>`).join("");
+    select.value = atual || "";
+}
+
+async function carregarAuditoria() {
+    const params = filtrosAuditoria();
+    if (el.linkCsv) {
+        const qs = params.toString();
+        el.linkCsv.href = "/api/orq/auditoria/exportar" + (qs ? `?${qs}` : "");
+    }
+    if (el.auditLimpar) el.auditLimpar.classList.toggle("oculto", !filtroAuditoriaAtivo());
+    params.set("limite", "1000");
+    try {
+        const dados = await buscarJSON(`/api/orq/auditoria?${params}`);
+        estado.auditoria = dados.auditoria || [];
+        estado.auditoriaCarregada = true;
+        estado.auditoriaCarregadaEm = Date.now();
+        const opcoes = dados.opcoes || {};
+        preencherFiltroAuditoria(el.auditFiltroAtor, opcoes.atores, estado.auditoriaAtor, "Todos");
+        preencherFiltroAuditoria(el.auditFiltroAcao, opcoes.acoes, estado.auditoriaAcao, "Todas");
+        renderAuditoria();
+    } catch (erro) {
+        avisar(`Não consegui carregar a auditoria: ${erro.message}`, "erro");
+    }
+}
+
+function filtroAuditoriaAtivo() {
+    return Boolean(estado.auditoriaAtor || estado.auditoriaAcao);
+}
+
+function aplicarFiltroAuditoria() {
+    estado.auditoriaAtor = el.auditFiltroAtor?.value || "";
+    estado.auditoriaAcao = el.auditFiltroAcao?.value || "";
+    estado.auditoriaPagina = 1;
+    carregarAuditoria();
+}
+
 function renderAuditoria() {
     if (!el.corpoAuditoria) return;
     const total = estado.auditoria.length;
@@ -2082,10 +2268,12 @@ function renderAuditoria() {
     const inicio = (estado.auditoriaPagina - 1) * limite;
     const visiveis = estado.auditoria.slice(inicio, inicio + limite);
     if (!visiveis.length) {
-        el.corpoAuditoria.innerHTML = `<tr><td colspan="5"><p class="vazio">Sem eventos.</p></td></tr>`;
+        const msg = filtroAuditoriaAtivo() ? "Nenhum evento com esses filtros." : "Sem eventos.";
+        el.corpoAuditoria.innerHTML = `<tr><td colspan="6"><p class="vazio">${msg}</p></td></tr>`;
     } else {
         el.corpoAuditoria.innerHTML = visiveis.map((ev) => `
             <tr>
+                <td>${dataCurta(ev.quando)}</td>
                 <td>${hora(ev.quando)}</td>
                 <td>${escapar(ev.ator || "—")}</td>
                 <td>${escapar(ev.acao)}</td>
@@ -2150,6 +2338,27 @@ function rotuloPermissao(chave) {
     return ROTULO_PERMISSOES[chave] || chave;
 }
 
+// Áreas para mostrar as permissões agrupadas (tabela de perfis e editor).
+const GRUPOS_PERMISSAO = [
+    ["Painel e jobs", ["painel.ver", "jobs.ver", "jobs.disparar", "jobs.cancelar", "jobs.retry"]],
+    ["Automações", ["processos.ver", "processos.gerir", "pacotes.instalar", "pdd.gerir", "triggers.gerir"]],
+    ["Credenciais", ["assets.ler", "assets.gerir", "assets.rotacionar", "credenciais.ler", "credenciais.rotacionar"]],
+    ["Filas", ["filas.gerir", "filas.itens_gerir"]],
+    ["Dispositivos e aprovações", ["maquinas.gerir", "aprovacoes.decidir"]],
+    ["Relatórios e auditoria", ["relatorios.ver", "auditoria.ver", "auditoria.exportar"]],
+    ["Administração", ["usuarios.gerir", "integracoes.gerir", "sistema.configurar"]],
+];
+
+function agruparPermissoes(chaves) {
+    const conhecidas = new Set(GRUPOS_PERMISSAO.flatMap(([, itens]) => itens));
+    const grupos = GRUPOS_PERMISSAO
+        .map(([area, itens]) => [area, itens.filter((c) => chaves.includes(c))])
+        .filter(([, itens]) => itens.length);
+    const outras = chaves.filter((c) => !conhecidas.has(c)).sort();
+    if (outras.length) grupos.push(["Outras", outras]);
+    return grupos;
+}
+
 function renderSeletorPermissoes() {
     if (!el.paPermissoes) return;
     const chaves = Array.from(new Set((estado.permissoes || [])
@@ -2158,11 +2367,15 @@ function renderSeletorPermissoes() {
     const assinatura = chaves.join("|");
     if (el.paPermissoes.dataset.chaves !== assinatura) {
         el.paPermissoes.dataset.chaves = assinatura;
-        el.paPermissoes.innerHTML = chaves.map((chave) => `
-            <label title="${escapar(chave)}">
-                <input type="checkbox" value="${escapar(chave)}">
-                ${escapar(rotuloPermissao(chave))}
-            </label>`).join("");
+        el.paPermissoes.innerHTML = agruparPermissoes(chaves).map(([area, itens]) => `
+            <div class="perm-bloco">
+                <span class="perm-area">${escapar(area)}</span>
+                ${itens.map((chave) => `
+                <label title="${escapar(chave)}">
+                    <input type="checkbox" value="${escapar(chave)}">
+                    ${escapar(rotuloPermissao(chave))}
+                </label>`).join("")}
+            </div>`).join("");
     }
     if (el.paPerfil) {
         el.paPerfil.innerHTML = `<option value="">Personalizado</option>` +
@@ -2247,6 +2460,17 @@ function renderUsuarios() {
     }).join("");
 }
 
+function resumoPermissoes(chaves) {
+    if (!chaves.length) return `<span class="obs">Nenhuma permissão</span>`;
+    const todas = Object.keys(ROTULO_PERMISSOES);
+    if (todas.every((c) => chaves.includes(c))) {
+        return `<span class="tag acesso-total">Acesso total</span> <span class="obs">todas as ${chaves.length} permissões</span>`;
+    }
+    return `<div class="perm-resumo">${agruparPermissoes(chaves).map(([area, itens]) => `
+        <div class="perm-linha"><span class="perm-area">${escapar(area)}</span>
+            <span class="perm-itens">${itens.map((c) => `<span class="perm-chip" title="${escapar(c)}">${escapar(rotuloPermissao(c))}</span>`).join("")}</span></div>`).join("")}</div>`;
+}
+
 function renderPapeis() {
     if (!el.papeis) return;
     if (!estado.papeis.length) {
@@ -2256,7 +2480,7 @@ function renderPapeis() {
     el.papeis.innerHTML = estado.papeis.map((p) => `
         <tr>
             <td><strong>${escapar(p.nome)}</strong><span class="obs">${(p.permissoes || []).length} permissão(ões)</span></td>
-            <td class="permissoes">${(p.permissoes || []).map((x) => `<span class="tag" title="${escapar(x)}">${escapar(rotuloPermissao(x))}</span>`).join(" ") || "—"}</td>
+            <td>${resumoPermissoes(p.permissoes || [])}</td>
             <td class="acoes"><button class="acao" onclick="editarPapel('${escapar(p.nome)}')">Editar permissões</button></td>
         </tr>`).join("");
 }
@@ -3040,7 +3264,7 @@ if (el.dispositivos) {
             token: emitirToken,
             revogar: revogarToken,
             editar: editarMaquina,
-            instalador: (nome) => baixarInstalador(nome),
+            instalador: (nome) => baixarInstalador(nome, undefined, true),
             remover: removerMaquina,
             comandos: abrirMaquina,
         };
@@ -3155,6 +3379,13 @@ if (el.auditLimite) el.auditLimite.addEventListener("change", () => {
     estado.auditoriaLimite = Number(el.auditLimite.value) || 30;
     estado.auditoriaPagina = 1;
     renderAuditoria();
+});
+if (el.auditFiltroAtor) el.auditFiltroAtor.addEventListener("change", aplicarFiltroAuditoria);
+if (el.auditFiltroAcao) el.auditFiltroAcao.addEventListener("change", aplicarFiltroAuditoria);
+if (el.auditLimpar) el.auditLimpar.addEventListener("click", () => {
+    if (el.auditFiltroAtor) el.auditFiltroAtor.value = "";
+    if (el.auditFiltroAcao) el.auditFiltroAcao.value = "";
+    aplicarFiltroAuditoria();
 });
 if (el.auditAnterior) el.auditAnterior.addEventListener("click", () => {
     estado.auditoriaPagina = Math.max(1, estado.auditoriaPagina - 1);

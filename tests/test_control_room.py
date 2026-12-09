@@ -598,6 +598,26 @@ def test_exportar_auditoria_csv():
     assert "assets.ler" in csv
 
 
+def test_filtrar_auditoria_por_usuario_e_acao():
+    servico.registrar_auditoria("login", recurso="sessao", ator="ana@empresa.com")
+    servico.registrar_auditoria("login", recurso="sessao", ator="bruno@empresa.com")
+    servico.registrar_auditoria("criar_job", recurso="job:1", ator="ana@empresa.com")
+
+    so_logins = servico.listar_auditoria(acao="login")
+    assert {e["ator"] for e in so_logins} == {"ana@empresa.com", "bruno@empresa.com"}
+    ana_logins = servico.listar_auditoria(ator="ana@empresa.com", acao="login")
+    assert [(e["ator"], e["acao"]) for e in ana_logins] == [("ana@empresa.com", "login")]
+
+    opcoes = servico.opcoes_auditoria()
+    assert {"ana@empresa.com", "bruno@empresa.com"} <= set(opcoes["atores"])
+    assert {"login", "criar_job"} <= set(opcoes["acoes"])
+    assert opcoes["acoes"] == sorted(opcoes["acoes"])
+
+    csv = servico.exportar_auditoria_csv(acao="criar_job")
+    linhas = [linha for linha in csv.splitlines()[1:] if linha]
+    assert len(linhas) == 1 and "job:1" in linhas[0]
+
+
 def test_expurgar_auditoria_remove_antigos():
     servico.registrar_auditoria("evento.antigo", ator="x")
     with banco_orq.conectar() as conexao:

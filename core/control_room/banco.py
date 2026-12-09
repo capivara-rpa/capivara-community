@@ -855,6 +855,7 @@ def listar_auditoria(
     limite: int = 200,
     recurso: str | None = None,
     ator: str | None = None,
+    acao: str | None = None,
 ) -> list[dict[str, Any]]:
     """Trilha de auditoria (mais recente primeiro), com filtros opcionais."""
     sql = "SELECT * FROM auditoria"
@@ -866,12 +867,35 @@ def listar_auditoria(
     if ator:
         condicoes.append("ator = ?")
         parametros.append(ator)
+    if acao:
+        condicoes.append("acao = ?")
+        parametros.append(acao)
     if condicoes:
         sql += " WHERE " + " AND ".join(condicoes)
     sql += " ORDER BY id DESC LIMIT ?"
     parametros.append(limite)
     with conectar() as conexao:
         return _linhas(conexao, sql, tuple(parametros))
+
+
+def opcoes_auditoria() -> dict[str, list[str]]:
+    """Atores e ações já registrados na auditoria (para os filtros da tela)."""
+    with conectar() as conexao:
+        atores = [
+            linha[0]
+            for linha in conexao.execute(
+                "SELECT DISTINCT ator FROM auditoria WHERE ator IS NOT NULL AND ator <> '' "
+                "ORDER BY ator"
+            )
+        ]
+        acoes = [
+            linha[0]
+            for linha in conexao.execute(
+                "SELECT DISTINCT acao FROM auditoria WHERE acao IS NOT NULL AND acao <> '' "
+                "ORDER BY acao"
+            )
+        ]
+    return {"atores": atores, "acoes": acoes}
 
 
 # ----------------------------------------------------------------------

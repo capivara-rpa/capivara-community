@@ -477,6 +477,7 @@ class ManipuladorControlRoom(ManipuladorPainel):
         csv_texto = servico.exportar_auditoria_csv(
             recurso=self._primeiro(query, "recurso"),
             ator=self._primeiro(query, "ator"),
+            acao=self._primeiro(query, "acao"),
         )
         corpo = csv_texto.encode("utf-8")
         self._cabecalhos_extra = getattr(self, "_cabecalhos_extra", [])
@@ -552,7 +553,9 @@ class ManipuladorControlRoom(ManipuladorPainel):
                     limite=min(limite, 1000),
                     recurso=self._primeiro(query, "recurso"),
                     ator=self._primeiro(query, "ator"),
-                )
+                    acao=self._primeiro(query, "acao"),
+                ),
+                "opcoes": servico.opcoes_auditoria(),
             },
         )
 

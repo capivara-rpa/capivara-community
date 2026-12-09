@@ -45,6 +45,7 @@ from core.control_room.banco import (
     definir_auto_atualizar as _definir_auto_atualizar_banco,
     listar_assets as _listar_assets_brutos,
     listar_auditoria as _listar_auditoria_brutas,
+    opcoes_auditoria as _opcoes_auditoria_brutas,
     listar_congelamentos as _listar_congelamentos_brutos,
     listar_empresas as _listar_empresas_brutas,
     listar_filas as _listar_filas_brutas,
@@ -1453,9 +1454,15 @@ def listar_auditoria(
     limite: int = 200,
     recurso: str | None = None,
     ator: str | None = None,
+    acao: str | None = None,
 ) -> list[dict[str, Any]]:
     """Trilha de auditoria (mais recente primeiro)."""
-    return _listar_auditoria_brutas(limite=limite, recurso=recurso, ator=ator)
+    return _listar_auditoria_brutas(limite=limite, recurso=recurso, ator=ator, acao=acao)
+
+
+def opcoes_auditoria() -> dict[str, list[str]]:
+    """Usuários (atores) e tipos de ação que aparecem na auditoria."""
+    return _opcoes_auditoria_brutas()
 
 
 def expurgar_auditoria(dias: int | None = None) -> int:
@@ -1483,12 +1490,13 @@ def exportar_auditoria_csv(
     recurso: str | None = None,
     ator: str | None = None,
     limite: int = 100_000,
+    acao: str | None = None,
 ) -> str:
     """Exporta a auditoria em CSV (cabeçalho + eventos, mais antigos primeiro)."""
     import csv
     import io
 
-    eventos = listar_auditoria(limite=limite, recurso=recurso, ator=ator)
+    eventos = listar_auditoria(limite=limite, recurso=recurso, ator=ator, acao=acao)
     colunas = ["quando", "ator", "acao", "recurso", "resultado", "detalhe", "ip", "user_agent"]
     buffer = io.StringIO()
     escritor = csv.writer(buffer, delimiter=";", lineterminator="\n")
