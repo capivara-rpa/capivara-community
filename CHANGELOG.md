@@ -156,3 +156,14 @@ releases estáveis ficam no repositório oficial.
   quando o principal quebra e avisa no Monitor.
 - `pip install -U capivara-rpa` traz a 2.3.0. Commit oficial:
   [`6c35169`](https://github.com/capivara-rpa/capivara/commit/6c35169) (`main`).
+
+## 2026-12-09 — Lagoa: menu agrupado, auditoria com filtros e PDF de Resultados
+
+- Menu lateral da Lagoa agrupado por área.
+- Auditoria com data/hora e filtros.
+- Permissões de usuário organizadas por área na tela de Usuários.
+- Painel de Resultados exportado em PDF, para levar à diretoria.
+- O agente avisa quando o token é recusado (por exemplo, depois de baixar um instalador novo para
+  a máquina) e a Lagoa mostra o aviso.
+- Commit oficial: [`5512008`](https://github.com/capivara-rpa/capivara/commit/5512008) (`main`) e
+  [`94299c1`](https://github.com/capivara-rpa/capivara/commit/94299c1) (`next`).
