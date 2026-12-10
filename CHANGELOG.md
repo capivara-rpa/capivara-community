@@ -167,3 +167,15 @@ releases estáveis ficam no repositório oficial.
   a máquina) e a Lagoa mostra o aviso.
 - Commit oficial: [`5512008`](https://github.com/capivara-rpa/capivara/commit/5512008) (`main`) e
   [`94299c1`](https://github.com/capivara-rpa/capivara/commit/94299c1) (`next`).
+
+## 2026-12-10 — Lagoa: plano Free e planos pagos
+
+- O Free continua grátis para sempre: 1 máquina, 1 usuário, 2 automações ativas, 1 fila e 7 dias
+  de histórico. Biblioteca, Capivara Captura e rodar robôs seguem sem limite.
+- Recursos dos planos pagos (perfis de acesso, aprovações, credenciais TOTP e cofre externo, avisos,
+  gatilhos por evento, voltar versão do robô, PDF de Resultados, chaves de API e exportar a
+  auditoria) aparecem com cadeado e mensagem clara quando o plano não libera.
+- Nada que já roda é desligado: a automação nova além do limite nasce pausada, e o histórico antigo
+  só fica escondido (volta a aparecer ao assinar).
+- A tela de Licença mostra o uso de cada limite e compara os planos.
+- Commit oficial: `e746714` (`main`) e `1a25311` (`next`).

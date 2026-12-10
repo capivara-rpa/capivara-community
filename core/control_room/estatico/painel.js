@@ -328,6 +328,7 @@ async function carregar() {
             fluxos: dados.fluxos || [],
             sla: dados.sla || {},
             licenca: dados.licenca || null,
+            plano: dados.plano || null,
             auth: !!dados.auth,
             sessao: dados.sessao || null,
         });
@@ -358,6 +359,7 @@ async function carregar() {
         renderFluxos();
         renderSla();
         renderLicenca();
+        travarRecursos();
         renderContadorAprovacoes();
         if (estado.aba === "aprovacoes") carregarAprovacoes();
         preencherProcessosSelects();
@@ -1560,6 +1562,108 @@ function renderLicenca() {
             <span class="valor">${l.modo === "online" ? "Servidor" : "Local"}</span>
             <span class="dica">${escapar(l.modo === "online" ? verificacao : "sem servidor configurado")}</span></div>`;
     if (el.licencaInstalacao) el.licencaInstalacao.textContent = l.instalacao_id || "—";
+    renderPlano();
+}
+
+// ---------- plano: limites, recursos pagos e cadeados ----------
+const ROTULOS_PLANO = { free: "Free", starter: "Starter", pro: "Pro", business: "Business" };
+const LINHAS_LIMITE = [
+    ["maquinas", "Máquinas"],
+    ["usuarios", "Usuários"],
+    ["automacoes", "Automações ativas"],
+    ["filas", "Filas"],
+    ["historico_dias", "Histórico (dias)"],
+];
+
+function recursoLiberado(nome) {
+    const recurso = estado.plano?.recursos?.[nome];
+    return !recurso || recurso.liberado;
+}
+
+function mensagemRecurso(nome) {
+    const recurso = estado.plano?.recursos?.[nome] || {};
+    const atual = ROTULOS_PLANO[estado.plano?.plano] || "Free";
+    return `${recurso.descricao || "Este recurso"}: disponível a partir do plano `
+        + `${recurso.plano_minimo_rotulo || "pago"}. Seu plano atual é o ${atual}.`;
+}
+
+// Elementos com data-recurso ganham cadeado quando o plano não libera (não somem da tela).
+function travarRecursos() {
+    document.querySelectorAll("[data-recurso]").forEach((alvo) => {
+        if (alvo.dataset.tituloOriginal === undefined) alvo.dataset.tituloOriginal = alvo.title || "";
+        const travado = !recursoLiberado(alvo.dataset.recurso);
+        alvo.classList.toggle("trava-plano", travado);
+        alvo.title = travado ? mensagemRecurso(alvo.dataset.recurso) : alvo.dataset.tituloOriginal;
+        if (alvo.tagName === "OPTION") {
+            if (alvo.dataset.textoOriginal === undefined) alvo.dataset.textoOriginal = alvo.textContent;
+            alvo.textContent = travado ? `${alvo.dataset.textoOriginal} 🔒` : alvo.dataset.textoOriginal;
+        }
+    });
+}
+
+document.addEventListener("click", (evento) => {
+    const alvo = evento.target.closest?.("[data-recurso].trava-plano");
+    if (!alvo || alvo.tagName === "OPTION") return;
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+    avisar(mensagemRecurso(alvo.dataset.recurso), "aviso");
+}, true);
+
+document.addEventListener("submit", (evento) => {
+    const botao = evento.target.querySelector?.("button[data-recurso].trava-plano");
+    if (!botao) return;
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+    avisar(mensagemRecurso(botao.dataset.recurso), "aviso");
+}, true);
+
+function valorLimite(valor) {
+    return valor == null ? "ilimitado" : String(valor);
+}
+
+function renderPlano() {
+    const area = document.getElementById("plano-detalhe");
+    const p = estado.plano;
+    if (!area || !p) return;
+    const uso = p.uso || {};
+    const cartoes = LINHAS_LIMITE.map(([chave, rotulo]) => {
+        const limite = p.limites?.[chave];
+        const usado = uso[chave];
+        const cheio = limite != null && usado != null && usado >= limite;
+        const valor = chave === "historico_dias"
+            ? valorLimite(limite)
+            : `${usado ?? 0} / ${valorLimite(limite)}`;
+        return `<div class="licenca-item${cheio ? " no-limite" : ""}"><span class="rotulo">${rotulo}</span>
+            <span class="valor">${escapar(valor)}</span>
+            <span class="dica">${cheio ? "limite do plano atingido" : ""}</span></div>`;
+    }).join("");
+    const recursos = Object.values(p.recursos || {}).map((r) => `
+        <li class="${r.liberado ? "liberado" : "travado"}">
+            <span>${r.liberado ? "✓" : "🔒"}</span> ${escapar(r.descricao)}
+            ${r.liberado ? "" : `<span class="tag">${escapar(r.plano_minimo_rotulo)}</span>`}
+        </li>`).join("");
+    const nomes = Object.keys(p.tabela || {});
+    const celula = (nome, conteudo) =>
+        `<td${nome === p.plano ? ' class="plano-atual"' : ""}>${conteudo}</td>`;
+    const cabecalho = nomes.map((nome) =>
+        `<th${nome === p.plano ? ' class="plano-atual"' : ""}>${ROTULOS_PLANO[nome] || nome}</th>`).join("");
+    const linhas = LINHAS_LIMITE.map(([chave, rotulo]) => `<tr><td>${rotulo}</td>${
+        nomes.map((nome) => celula(nome, escapar(valorLimite(p.tabela[nome][chave])))).join("")}</tr>`).join("");
+    const linhasRecursos = Object.values(p.recursos || {}).map((r) => `<tr><td>${escapar(r.descricao)}</td>${
+        nomes.map((nome) => celula(nome, nomes.indexOf(nome) >= nomes.indexOf(r.plano_minimo) ? "✓" : "—")).join("")
+    }</tr>`).join("");
+    area.innerHTML = `
+        <h4 class="subtitulo">Uso do plano</h4>
+        <div class="licenca-grade">${cartoes}</div>
+        <h4 class="subtitulo">Recursos</h4>
+        <ul class="lista-recursos">${recursos}</ul>
+        <h4 class="subtitulo">Comparar planos</h4>
+        <div class="tabela-envolucro"><table class="tabela tabela-planos">
+            <thead><tr><th>Item</th>${cabecalho}</tr></thead>
+            <tbody>${linhas}${linhasRecursos}</tbody>
+        </table></div>
+        <p class="dica">Nada que já está rodando é desligado ao passar do limite: a automação nova
+            fica pausada até liberar uma vaga ou mudar de plano.</p>`;
 }
 
 async function ativarLicenca(ev) {
@@ -1917,7 +2021,8 @@ async function criarTrigger(evento) {
         incluir_feriados: el.trFeriados.checked,
     };
     try {
-        await enviarJSON("/api/orq/triggers", corpo);
+        const dados = await enviarJSON("/api/orq/triggers", corpo);
+        if (dados.aviso) avisar(dados.aviso, "aviso");
         el.trTag.value = "";
         el.trCron.value = "";
         el.formTrigger.classList.add("oculto");

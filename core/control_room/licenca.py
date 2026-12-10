@@ -291,6 +291,11 @@ def _avaliar(linha: dict[str, Any]) -> dict[str, Any]:
         if limite is not None:
             limite = max(0, int(limite))
 
+    # Plano sob medida: o servidor central pode assinar limites/recursos próprios.
+    personalizado = payload if (payload is not None and efetivo != PLANO_FREE) else {}
+    limites_token = personalizado.get("limites")
+    recursos_token = personalizado.get("recursos")
+
     usadas = banco.contar_maquinas()
     pode = limite is None or usadas < limite
     if not pode and motivo is None:
@@ -321,6 +326,8 @@ def _avaliar(linha: dict[str, Any]) -> dict[str, Any]:
         "modo": "online" if LICENCA_URL else "local",
         "pode_cadastrar": pode,
         "motivo": motivo,
+        "limites_token": limites_token if isinstance(limites_token, dict) else {},
+        "recursos_token": [str(r) for r in recursos_token] if isinstance(recursos_token, list) else [],
     }
 
 

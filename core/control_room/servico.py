@@ -1456,8 +1456,12 @@ def listar_auditoria(
     ator: str | None = None,
     acao: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Trilha de auditoria (mais recente primeiro)."""
-    return _listar_auditoria_brutas(limite=limite, recurso=recurso, ator=ator, acao=acao)
+    """Trilha de auditoria (mais recente primeiro), dentro do histórico do plano."""
+    from core.control_room import planos
+
+    return _listar_auditoria_brutas(
+        limite=limite, recurso=recurso, ator=ator, acao=acao, desde=planos.corte_historico()
+    )
 
 
 def opcoes_auditoria() -> dict[str, list[str]]:
@@ -2722,12 +2726,16 @@ def _resumo_publicacao() -> dict[str, Any]:
 
 def montar_painel() -> dict[str, Any]:
     """Payload completo consumido pela Lagoa."""
+    from core.control_room import planos
+
+    status_licenca = licenca.status()
     return {
         "resumo": resumo(),
-        "licenca": licenca.status(),
+        "licenca": status_licenca,
+        "plano": planos.resumo(status_licenca),
         "maquinas": listar_maquinas(),
         "processos": listar_processos(),
-        "jobs": listar_jobs(limite=100),
+        "jobs": listar_jobs(limite=100, desde=planos.corte_historico(status_licenca)),
         "triggers": listar_triggers(),
         "congelamentos": listar_congelamentos(),
         "fluxos": listar_fluxos(),

@@ -2337,3 +2337,18 @@ input[type="file"]::file-selector-button:hover {
     border-color: rgba(31, 164, 99, 0.8);
     box-shadow: 0 0 0 3px rgba(31, 164, 99, 0.12);
 }
+
+/* ---------- plano: cadeados e tela de Licença ---------- */
+.trava-plano { opacity: .55; cursor: not-allowed; }
+.trava-plano:is(button, a)::after { content: " 🔒"; }
+.plano-detalhe { margin-top: 18px; display: grid; gap: 10px; }
+.plano-detalhe .subtitulo { margin: 8px 0 0; }
+.licenca-item.no-limite .valor { color: var(--warning); }
+.lista-recursos { list-style: none; margin: 0; padding: 0; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 18px; }
+.lista-recursos li { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
+.lista-recursos li.travado { color: var(--text-secondary); }
+.lista-recursos .tag { margin-left: auto; }
+.tabela-planos th.plano-atual, .tabela-planos td.plano-atual {
+    background: rgba(224, 164, 0, 0.12); font-weight: 600; }
+.tabela-planos td:not(:first-child), .tabela-planos th:not(:first-child) { text-align: center; }
