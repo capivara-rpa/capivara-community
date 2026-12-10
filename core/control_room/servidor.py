@@ -36,10 +36,12 @@ from core.control_room import (
     comandos,
     integracoes,
     licenca,
+    planos,
     publicacao,
     roi,
     servico,
 )
+from core.control_room import banco
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -265,7 +267,12 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if _exige_sessao(metodo, rota):
             chave = integracoes.validar_token_api(_token_do_pedido(self.headers))
             permissao = _permissao_da_rota(metodo, rota)
-            if chave and isinstance(permissao, str) and permissao in chave["permissoes"]:
+            if (
+                chave
+                and isinstance(permissao, str)
+                and permissao in chave["permissoes"]
+                and planos.recurso_liberado("chaves_api")
+            ):
                 self._chave_api = chave
                 return True
             sessao = self._sessao_atual()
@@ -303,6 +310,10 @@ class ManipuladorControlRoom(ManipuladorPainel):
         self._cabecalhos_extra = []
         self.end_headers()
         self.wfile.write(corpo)
+
+    def _corte_historico(self) -> str | None:
+        """O Monitor dentro da Lagoa mostra só o histórico do plano."""
+        return planos.corte_historico()
 
     def _revisao(self) -> str:
         """Combina o estado da orquestração com o do monitor (para o SSE)."""
@@ -360,7 +371,8 @@ class ManipuladorControlRoom(ManipuladorPainel):
         elif rota == "/api/orq/eu":
             self._json(200, {"sessao": self._sessao_atual(), "auth": LAGOA_AUTH})
         elif rota == "/api/orq/licenca":
-            self._json(200, {"licenca": licenca.status()})
+            atual = licenca.status()
+            self._json(200, {"licenca": atual, "plano": planos.resumo(atual)})
         elif rota == "/api/orq/eventos":
             self._servir_eventos()
         elif rota == "/api/orq/usuarios":
@@ -406,6 +418,9 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 self._json(200, dados)
         elif rota == "/api/orq/roi":
             dias = self._inteiro(self._primeiro(query, "dias")) or 30
+            maximo = planos.dias_de_historico()
+            if maximo is not None and dias > maximo:
+                dias = max([d for d in roi.DIAS_VALIDOS if d <= maximo] or [roi.DIAS_VALIDOS[0]])
             self._json(200, roi.calcular(dias))
         elif rota.startswith("/api/orq/agente/"):
             # /api/orq/agente/<maquina>/aprovacoes/<id>  (o robô consulta a decisão)
@@ -461,6 +476,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
         elif rota.startswith("/api/orq/credenciais/"):
             self._obter_credencial(rota, query)
         elif rota == "/api/orq/auditoria/exportar":
+            try:
+                planos.exigir_recurso("auditoria_exportar")
+            except planos.LimiteDoPlano as erro:
+                self._json(planos.STATUS_PAGAMENTO, erro.como_dict())
+                return
             self._exportar_auditoria(query)
         elif rota == "/api/orq/auditoria":
             self._obter_auditoria(query)
@@ -730,6 +750,64 @@ class ManipuladorControlRoom(ManipuladorPainel):
             return {}
 
     def _atender_post_orq(self, rota: str, corpo: dict) -> None:
+        """Confere o plano (limites e recursos) e despacha a rota."""
+        partes = rota.strip("/").split("/")  # api / orq / ...
+        try:
+            self._checar_plano(partes, corpo)
+            self._despachar_post_orq(rota, corpo)
+        except planos.LimiteDoPlano as erro:
+            self._json(planos.STATUS_PAGAMENTO, erro.como_dict())
+
+    @staticmethod
+    def _checar_plano(partes: list[str], corpo: dict) -> None:
+        """Barra (402) o que o plano atual não permite. Só ações *novas*:
+        nada que já existe é desligado quando o cliente cai de plano."""
+        recurso = partes[2] if len(partes) > 2 else ""
+        resto = partes[3:]
+        ligar = corpo.get("ativo", True) is not False
+
+        def _id(texto: str) -> int | None:
+            return int(texto) if texto.isdigit() else None
+
+        if recurso == "usuarios":
+            if not resto:
+                planos.exigir_vaga_usuario()
+            elif len(resto) == 2 and resto[1] in ("ativo", "acesso", "acao") and ligar:
+                usuario = banco.obter_usuario(_id(resto[0]) or 0) if _id(resto[0]) else None
+                if usuario is not None and not usuario.get("ativo"):
+                    planos.exigir_vaga_usuario()
+        elif recurso == "papeis":
+            planos.exigir_recurso("perfis")
+        elif recurso == "filas" and not resto:
+            nome = str(corpo.get("nome") or "").strip()
+            if nome and banco.obter_fila_por_nome(nome) is None:
+                planos.exigir_vaga_fila()
+        elif recurso == "assets" and not resto:
+            tipo = str(corpo.get("tipo") or "").strip().lower()
+            if tipo == "totp":
+                planos.exigir_recurso("credencial_totp")
+            elif tipo == "externo":
+                planos.exigir_recurso("credencial_externa")
+        elif recurso == "avisos" and (not resto or (resto[-1] == "ativo" and ligar)):
+            planos.exigir_recurso("avisos")
+        elif recurso == "tokens-api" and not resto:
+            planos.exigir_recurso("chaves_api")
+        elif recurso == "gatilhos" and (not resto or (resto[-1] == "ativo" and ligar)):
+            planos.exigir_recurso("gatilhos")
+            if len(resto) == 2 and _id(resto[0]):
+                gatilho = integracoes.obter_gatilho(int(resto[0]))
+                if gatilho is not None and not gatilho.get("ativo"):
+                    planos.exigir_vaga_automacao(gatilho.get("processo_id"))
+        elif recurso == "triggers" and len(resto) == 2 and resto[1] == "ativo" and ligar:
+            trigger = banco.obter_trigger(_id(resto[0]) or 0) if _id(resto[0]) else None
+            if trigger is not None and not trigger.get("ativo"):
+                planos.exigir_vaga_automacao(trigger.get("processo_id"))
+        elif recurso == "processos" and len(resto) == 4 and resto[1:4:2] == ["versoes", "publicar"]:
+            planos.exigir_recurso("versoes")
+        elif recurso == "agente" and len(resto) == 2 and resto[1] == "aprovacao":
+            planos.exigir_recurso("aprovacoes")
+
+    def _despachar_post_orq(self, rota: str, corpo: dict) -> None:
         partes = rota.strip("/").split("/")  # api / orq / ...
 
         # /api/orq/licenca  e  /api/orq/licenca/verificar
@@ -1321,6 +1399,7 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if not isinstance(processo_id, int):
             self._json(400, {"erro": "Informe 'processo_id' (inteiro)."})
             return
+        cabe = planos.cabe_automacao(processo_id)
         try:
             trigger = servico.criar_trigger(
                 processo_id,
@@ -1337,7 +1416,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
         except ValueError as erro:
             self._json(400, {"erro": str(erro)})
             return
-        self._json(201, {"trigger": trigger})
+        resposta: dict = {"trigger": trigger}
+        if not cabe and trigger.get("ativo"):
+            trigger = servico.definir_trigger_ativo(trigger["id"], False) or trigger
+            resposta = {"trigger": trigger, "aviso": planos.aviso_pausado()}
+        self._json(201, resposta)
 
     def _acao_trigger(self, pedaco: str, acao: str, corpo: dict) -> None:
         if not pedaco.isdigit():
@@ -1559,13 +1642,19 @@ class ManipuladorControlRoom(ManipuladorPainel):
                     )
                     self._json(201, {"token_api": token})
                 else:
+                    processo_id = self._inteiro(corpo.get("processo_id"))
+                    cabe = planos.cabe_automacao(processo_id)
                     gatilho = integracoes.criar_gatilho(
-                        corpo.get("nome"), corpo.get("tipo"), self._inteiro(corpo.get("processo_id")),
+                        corpo.get("nome"), corpo.get("tipo"), processo_id,
                         config=corpo.get("config") or {},
                         maquina_id=self._inteiro(corpo.get("maquina_id")),
                         requisito_tag=corpo.get("requisito_tag"),
                     )
-                    self._json(201, {"gatilho": gatilho})
+                    resposta: dict = {"gatilho": gatilho}
+                    if not cabe and gatilho and gatilho.get("ativo"):
+                        gatilho = integracoes.definir_gatilho_ativo(gatilho["id"], False) or gatilho
+                        resposta = {"gatilho": gatilho, "aviso": planos.aviso_pausado()}
+                    self._json(201, resposta)
                 return
             if len(resto) != 2 or not resto[0].isdigit():
                 self._json(404, {"erro": "Rota não encontrada."})

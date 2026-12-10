@@ -229,8 +229,11 @@ def registrar_passo(
     return passo_id
 
 
-def listar_execucoes(limite: int = 50) -> list[dict[str, Any]]:
-    """Lista as execuções mais recentes (com contagem e último passo)."""
+def listar_execucoes(limite: int = 50, desde: str | None = None) -> list[dict[str, Any]]:
+    """Lista as execuções mais recentes (com contagem e último passo).
+
+    ``desde`` esconde as execuções iniciadas antes dessa data (histórico do plano).
+    """
     with conectar() as conexao:
         return _linhas(
             conexao,
@@ -241,10 +244,11 @@ def listar_execucoes(limite: int = 50) -> list[dict[str, Any]]:
                      WHERE p.execucao_id = e.id
                      ORDER BY p.ordem DESC LIMIT 1) AS ultimo_passo
               FROM execucoes e
+             WHERE e.inicio >= ?
              ORDER BY e.inicio DESC, e.id DESC
              LIMIT ?
             """,
-            (limite,),
+            (desde or "", limite),
         )
 
 
@@ -265,7 +269,7 @@ def listar_passos(execucao_id: int) -> list[dict[str, Any]]:
         )
 
 
-def ultimos_passos(limite: int = 20) -> list[dict[str, Any]]:
+def ultimos_passos(limite: int = 20, desde: str | None = None) -> list[dict[str, Any]]:
     """Lista os passos mais recentes de todos os robôs (feed ao vivo)."""
     with conectar() as conexao:
         return _linhas(
@@ -274,19 +278,21 @@ def ultimos_passos(limite: int = 20) -> list[dict[str, Any]]:
             SELECT p.*, e.robo
               FROM passos p
               JOIN execucoes e ON e.id = p.execucao_id
+             WHERE p.criado_em >= ?
              ORDER BY p.criado_em DESC, p.id DESC
              LIMIT ?
             """,
-            (limite,),
+            (desde or "", limite),
         )
 
 
-def resumo_status() -> dict[str, int]:
-    """Conta quantas execuções existem em cada status."""
+def resumo_status(desde: str | None = None) -> dict[str, int]:
+    """Conta quantas execuções existem em cada status (a partir de ``desde``)."""
     contagem = {status: 0 for status in STATUS_VALIDOS}
     with conectar() as conexao:
         for linha in conexao.execute(
-            "SELECT status, COUNT(*) AS total FROM execucoes GROUP BY status"
+            "SELECT status, COUNT(*) AS total FROM execucoes WHERE inicio >= ? GROUP BY status",
+            (desde or "",),
         ).fetchall():
             if linha["status"] in contagem:
                 contagem[linha["status"]] = linha["total"]

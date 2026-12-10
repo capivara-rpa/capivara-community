@@ -351,7 +351,7 @@ def _prefixos_post_da_lagoa() -> set[str]:
     import inspect
     import re
 
-    fonte = inspect.getsource(servidor_orq.ManipuladorControlRoom._atender_post_orq)
+    fonte = inspect.getsource(servidor_orq.ManipuladorControlRoom._despachar_post_orq)
     fonte += inspect.getsource(servidor_orq.ManipuladorControlRoom.do_POST)
     recursos = set(re.findall(r'\["api", "orq", "([a-z_-]+)"', fonte))
     recursos |= set(re.findall(r'"/api/orq/([a-z_-]+)', fonte))

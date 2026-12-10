@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=21">
+    <link rel="stylesheet" href="estilo.css?v=22">
 </head>
 <body>
     <div class="layout">
@@ -536,8 +536,8 @@
                     <select id="as-tipo" style="width:150px">
                         <option value="segredo">segredo</option>
                         <option value="texto">texto</option>
-                        <option value="totp">código 2FA (TOTP)</option>
-                        <option value="externo">cofre externo</option>
+                        <option value="totp" data-recurso="credencial_totp">código 2FA (TOTP)</option>
+                        <option value="externo" data-recurso="credencial_externa">cofre externo</option>
                     </select>
                     <input type="text" id="as-desc" placeholder="descrição (opcional)" style="width:160px">
                     <button type="submit" class="botao-primario">Salvar</button>
@@ -569,7 +569,7 @@
                         <span id="audit-info" class="dica">0 de 0</span>
                         <button type="button" class="botao-secundario" id="audit-proximo" title="Próxima página">›</button>
                     </div>
-                    <a class="botao-secundario" id="link-csv" href="/api/orq/auditoria/exportar" download>Exportar CSV</a>
+                    <a class="botao-secundario" id="link-csv" href="/api/orq/auditoria/exportar" download data-recurso="auditoria_exportar">Exportar CSV</a>
                 </div>
                 <div class="barra-acoes audit-filtros" role="search" aria-label="Filtrar auditoria">
                     <label class="rotulo-inline">Usuário
@@ -603,7 +603,7 @@
                                         <input type="text" inputmode="decimal" id="roi-custo-hora" placeholder="ex.: 45,00" style="width:110px">
                                         <button type="submit" class="botao-secundario">Salvar</button>
                                     </form>
-                                    <button type="button" class="botao-primario" id="roi-exportar-pdf" title="Relatório com as economias do período (escolha &quot;Salvar como PDF&quot; na impressão)">Exportar PDF</button>
+                                    <button type="button" class="botao-primario" id="roi-exportar-pdf" data-recurso="relatorio_pdf" title="Relatório com as economias do período (escolha &quot;Salvar como PDF&quot; na impressão)">Exportar PDF</button>
                                 </div>
                                 <div class="roi-cartoes" id="roi-cartoes"></div>
                                 <p class="dica oculto" id="roi-sem-minutos"></p>
@@ -664,7 +664,7 @@
                                     <select id="av-processo"><option value="">todas as automações</option></select>
                                     <input type="text" id="av-segredo" placeholder="segredo HMAC (opcional)" style="width:170px" class="oculto">
                                     <span class="checks-eventos" id="av-eventos"></span>
-                                    <button type="submit" class="botao-primario">Criar aviso</button>
+                                    <button type="submit" class="botao-primario" data-recurso="avisos">Criar aviso</button>
                                 </form>
                                 <p class="dica oculto" id="av-smtp-aviso">Para avisos por e-mail, configure <code>SMTP_SERVIDOR</code>, <code>SMTP_USUARIO</code> e <code>SMTP_SENHA</code> no .env da Lagoa.</p>
                                 <div class="tabela-envolucro">
@@ -699,7 +699,7 @@
                                         <input type="password" id="gt-senha" placeholder="senha" style="width:130px" autocomplete="new-password">
                                         <input type="text" id="gt-filtro" placeholder="assunto contém (opcional)" style="width:170px">
                                     </span>
-                                    <button type="submit" class="botao-primario">Criar gatilho</button>
+                                    <button type="submit" class="botao-primario" data-recurso="gatilhos">Criar gatilho</button>
                                 </form>
                                 <div id="gatilho-novo" class="token-box oculto"></div>
                                 <div class="tabela-envolucro">
@@ -717,7 +717,7 @@
                                 </div>
                                 <form class="form-linha" id="form-chave">
                                     <input type="text" id="ch-nome" placeholder="nome (ex.: Capivara Cloud)" required style="width:220px">
-                                    <button type="submit" class="botao-primario">Criar chave</button>
+                                    <button type="submit" class="botao-primario" data-recurso="chaves_api">Criar chave</button>
                                 </form>
                                 <div id="chave-nova" class="token-box oculto"></div>
                                 <div class="tabela-envolucro">
@@ -732,7 +732,7 @@
                                 <div class="barra-acoes">
                                     <div>
                                         <h4 class="subtitulo">Plano da instalação</h4>
-                                        <span class="dica">Sem licença, a Lagoa roda no Free com 1 máquina. Licenças pagas são validadas no servidor central.</span>
+                                        <span class="dica">Sem licença, a Lagoa roda no Free: 1 máquina, 1 usuário, 2 automações ativas e 7 dias de histórico. Licenças pagas são validadas no servidor central.</span>
                                     </div>
                                     <div class="acoes">
                                         <button type="button" class="botao-secundario" id="btn-licenca-verificar">Verificar agora</button>
@@ -748,6 +748,7 @@
                                 <p class="dica">
                                     Instalação: <code id="licenca-instalacao">—</code>
                                 </p>
+                                <div id="plano-detalhe" class="plano-detalhe"></div>
                             </div>
 
                             <div class="painel-aba oculto" id="aba-usuarios">
@@ -758,7 +759,7 @@
                                     </div>
                                     <div class="acoes">
                                         <button type="button" class="botao-primario" id="btn-novo-usuario">+ Novo usuário</button>
-                                        <button type="button" class="botao-secundario" id="btn-novo-papel">+ Novo perfil</button>
+                                        <button type="button" class="botao-secundario" id="btn-novo-papel" data-recurso="perfis">+ Novo perfil</button>
                                     </div>
                                 </div>
 
@@ -1053,6 +1054,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=21"></script>
+    <script src="painel.js?v=22"></script>
 </body>
 </html>

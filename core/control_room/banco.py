@@ -714,12 +714,14 @@ def obter_job(job_id: int) -> dict[str, Any] | None:
         return _linha(conexao, _SQL_JOB_DETALHE + " WHERE j.id = ?", (job_id,))
 
 
-def listar_jobs(limite: int = 50) -> list[dict[str, Any]]:
+def listar_jobs(limite: int = 50, desde: str | None = None) -> list[dict[str, Any]]:
+    """Jobs mais recentes; ``desde`` corta pelo histórico do plano."""
+    filtro, parametros = ("", (limite,)) if not desde else (" WHERE j.criado_em >= ?", (desde, limite))
     with conectar() as conexao:
         return _linhas(
             conexao,
-            _SQL_JOB_DETALHE + " ORDER BY j.id DESC LIMIT ?",
-            (limite,),
+            _SQL_JOB_DETALHE + filtro + " ORDER BY j.id DESC LIMIT ?",
+            parametros,
         )
 
 
@@ -856,6 +858,7 @@ def listar_auditoria(
     recurso: str | None = None,
     ator: str | None = None,
     acao: str | None = None,
+    desde: str | None = None,
 ) -> list[dict[str, Any]]:
     """Trilha de auditoria (mais recente primeiro), com filtros opcionais."""
     sql = "SELECT * FROM auditoria"
@@ -870,6 +873,9 @@ def listar_auditoria(
     if acao:
         condicoes.append("acao = ?")
         parametros.append(acao)
+    if desde:
+        condicoes.append("quando >= ?")
+        parametros.append(desde)
     if condicoes:
         sql += " WHERE " + " AND ".join(condicoes)
     sql += " ORDER BY id DESC LIMIT ?"

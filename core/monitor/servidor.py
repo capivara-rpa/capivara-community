@@ -107,7 +107,7 @@ class ManipuladorPainel(BaseHTTPRequestHandler):
             self._servir_eventos()
         elif rota == "/api/ultimos":
             limite = _como_int(query.get("limite", ["20"])[0], 20)
-            self._json(200, {"passos": ultimos_passos(limite)})
+            self._json(200, {"passos": ultimos_passos(limite, desde=self._corte_historico())})
         elif rota.startswith("/api/execucoes/"):
             self._atender_execucao(rota)
         else:
@@ -126,12 +126,17 @@ class ManipuladorPainel(BaseHTTPRequestHandler):
 
         self._json(200, {"execucao": execucao, "passos": listar_passos(execucao["id"])})
 
+    def _corte_historico(self) -> str | None:
+        """Data a partir da qual o histórico aparece (a Lagoa aplica o plano)."""
+        return None
+
     def _montar_painel(self) -> dict:
-        resumo = resumo_status()
+        corte = self._corte_historico()
+        resumo = resumo_status(desde=corte)
         resumo["total"] = sum(resumo.values())
         return {
             "resumo": resumo,
-            "execucoes": listar_execucoes(),
+            "execucoes": listar_execucoes(desde=corte),
             "status_info": {
                 status: {"rotulo": STATUS_ROTULO[status], "cor": STATUS_COR[status]}
                 for status in STATUS_VALIDOS
